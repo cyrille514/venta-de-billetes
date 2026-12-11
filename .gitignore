@@ -1,0 +1,20 @@
+# Dépendances
+node_modules/
+
+# Fichiers d'environnement (secrets)
+.env
+.env.local
+.env.*.local
+server/.env
+client/.env
+
+# Builds de production
+dist/
+client/dist/
+.vercel/
+
+# Logs et système
+*.log
+.DS_Store
+Thumbs.db
+

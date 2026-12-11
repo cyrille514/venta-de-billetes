@@ -1,0 +1,249 @@
+import Stripe from "stripe";
+import { pool } from "../config/db.js";
+
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
+
+async function fetchBookingWithTrip(bookingId) {
+  const [rows] = await pool.query(
+    `SELECT
+       b.id AS booking_id,
+       b.trip_id,
+       b.locator_code,
+       b.passenger_name,
+       b.passenger_email,
+       b.seats_count,
+       b.total_amount_cents,
+       b.currency,
+       b.status AS booking_status,
+       t.operator_name,
+       t.transport_type,
+       t.origin,
+       t.destination,
+       t.departure_at,
+       t.arrival_at
+     FROM bookings b
+     INNER JOIN trips t ON t.id = b.trip_id
+     WHERE b.id = ?
+     LIMIT 1`,
+    [bookingId],
+  );
+
+  return rows[0] || null;
+}
+
+export async function createCheckoutSession(req, res) {
+  try {
+    const { bookingId, paymentMethod = "card" } = req.body;
+
+    if (!bookingId) {
+      return res.status(400).json({ error: "bookingId es obligatorio" });
+    }
+
+    const row = await fetchBookingWithTrip(bookingId);
+    if (!row) {
+      return res.status(404).json({ error: "Reserva no encontrada" });
+    }
+
+    const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+    const amountCents = Number(row.total_amount_cents);
+    const currency = (row.currency || "EUR").toUpperCase();
+
+    if (!stripe) {
+      const localPaymentId = `local_${row.booking_id}_${Date.now()}`;
+
+      await pool.query(
+        `INSERT INTO payments (
+           booking_id,
+           provider,
+           provider_payment_id,
+           provider_checkout_session_id,
+           payment_method_type,
+           amount_cents,
+           currency,
+           status,
+           paid_at
+         ) VALUES (?, 'local_test', ?, NULL, ?, ?, ?, 'succeeded', NOW())`,
+        [row.booking_id, localPaymentId, paymentMethod, amountCents, currency],
+      );
+
+      await pool.query(
+        `UPDATE bookings SET status = 'confirmed', updated_at = NOW() WHERE id = ?`,
+        [row.booking_id],
+      );
+
+      return res.json({
+        simulated: true,
+        paid: true,
+        ticket: {
+          booking: {
+            id: row.booking_id,
+            locator_code: row.locator_code,
+            seats_count: row.seats_count,
+            total_amount_cents: amountCents,
+            currency,
+            status: "confirmed",
+            payment_method: paymentMethod,
+          },
+          trip: {
+            id: row.trip_id,
+            operator_name: row.operator_name,
+            transport_type: row.transport_type,
+            origin: row.origin,
+            destination: row.destination,
+            departure_at: row.departure_at,
+            arrival_at: row.arrival_at,
+          },
+          passengerName: row.passenger_name,
+          passengerEmail: row.passenger_email,
+        },
+      });
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer_email: row.passenger_email,
+      line_items: [
+        {
+          price_data: {
+            currency: currency.toLowerCase(),
+            unit_amount: amountCents,
+            product_data: {
+              name: `Billete ${row.origin} → ${row.destination} (${row.operator_name})`,
+              description: `Localizador ${row.locator_code} · Pasajero: ${row.passenger_name}`,
+            },
+          },
+          quantity: 1,
+        },
+      ],
+      metadata: {
+        bookingId: String(row.booking_id),
+        locatorCode: row.locator_code,
+        selectedMethod: paymentMethod,
+      },
+      success_url: `${clientUrl}/?payment=success&bookingId=${row.booking_id}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${clientUrl}/?payment=cancelled&bookingId=${row.booking_id}`,
+    });
+
+    await pool.query(
+      `INSERT INTO payments (
+         booking_id,
+         provider,
+         provider_payment_id,
+         provider_checkout_session_id,
+         payment_method_type,
+         amount_cents,
+         currency,
+         status
+       ) VALUES (?, 'stripe', ?, ?, ?, ?, ?, 'pending')`,
+      [
+        row.booking_id,
+        session.id,
+        session.id,
+        paymentMethod,
+        amountCents,
+        currency,
+      ],
+    );
+
+    return res.json({ url: session.url, sessionId: session.id });
+  } catch (err) {
+    console.error("Error en createCheckoutSession:", err);
+    return res.status(500).json({ error: "Error al iniciar el pago en línea" });
+  }
+}
+
+export async function verifyPaymentSession(req, res) {
+  try {
+    const { session_id: sessionId, bookingId } = req.query;
+
+    if (!bookingId && !sessionId) {
+      return res.status(400).json({ error: "Falta session_id o bookingId" });
+    }
+
+    let targetBookingId = bookingId;
+    let paymentIntentOrSessionId = sessionId || null;
+    let resolvedMethod = null;
+
+    if (stripe && sessionId) {
+      const session = await stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ["payment_intent.payment_method"],
+      });
+
+      if (session.payment_status !== "paid") {
+        return res
+          .status(400)
+          .json({ paid: false, error: "El pago aún no está completado" });
+      }
+
+      targetBookingId = session.metadata?.bookingId || targetBookingId;
+      paymentIntentOrSessionId =
+        typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : session.payment_intent?.id || session.id;
+
+      resolvedMethod =
+        session.payment_intent?.payment_method?.type ||
+        session.payment_method_types?.[0] ||
+        session.metadata?.selectedMethod ||
+        "card";
+    }
+
+    if (!targetBookingId) {
+      return res
+        .status(400)
+        .json({ error: "No se pudo identificar la reserva" });
+    }
+
+    if (sessionId) {
+      await pool.query(
+        `UPDATE payments
+         SET status = 'succeeded',
+             provider_payment_id = COALESCE(?, provider_payment_id),
+             payment_method_type = COALESCE(?, payment_method_type),
+             paid_at = COALESCE(paid_at, NOW())
+         WHERE provider_checkout_session_id = ?`,
+        [paymentIntentOrSessionId, resolvedMethod, sessionId],
+      );
+    }
+
+    await pool.query(
+      `UPDATE bookings SET status = 'confirmed', updated_at = NOW() WHERE id = ?`,
+      [targetBookingId],
+    );
+
+    const row = await fetchBookingWithTrip(targetBookingId);
+    if (!row) {
+      return res.status(404).json({ error: "Reserva no encontrada" });
+    }
+
+    return res.json({
+      paid: true,
+      ticket: {
+        booking: {
+          id: row.booking_id,
+          locator_code: row.locator_code,
+          seats_count: row.seats_count,
+          total_amount_cents: row.total_amount_cents,
+          currency: row.currency || "EUR",
+          status: row.booking_status,
+          payment_method: resolvedMethod || "card",
+        },
+        trip: {
+          id: row.trip_id,
+          operator_name: row.operator_name,
+          transport_type: row.transport_type,
+          origin: row.origin,
+          destination: row.destination,
+          departure_at: row.departure_at,
+          arrival_at: row.arrival_at,
+        },
+        passengerName: row.passenger_name,
+        passengerEmail: row.passenger_email,
+      },
+    });
+  } catch (err) {
+    console.error("Error en verifyPaymentSession:", err);
+    return res.status(500).json({ error: "Error al verificar el pago" });
+  }
+}
