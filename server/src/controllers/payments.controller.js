@@ -4,6 +4,27 @@ import { pool } from "../config/db.js";
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
 
+function resolveClientUrl(req) {
+  const allowedClientUrls = (process.env.CLIENT_URL || "http://localhost:5173")
+    .split(",")
+    .map((url) => url.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+
+  const requestOrigin = req.headers.origin
+    ? req.headers.origin.trim().replace(/\/$/, "")
+    : "";
+
+  if (requestOrigin && allowedClientUrls.includes(requestOrigin)) {
+    return requestOrigin;
+  }
+
+  return (
+    allowedClientUrls.find((url) => url.startsWith("https://")) ||
+    allowedClientUrls[0] ||
+    "http://localhost:5173"
+  );
+}
+
 async function fetchBookingWithTrip(bookingId) {
   const [rows] = await pool.query(
     `SELECT
@@ -45,7 +66,7 @@ export async function createCheckoutSession(req, res) {
       return res.status(404).json({ error: "Reserva no encontrada" });
     }
 
-    const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+    const clientUrl = resolveClientUrl(req);
     const amountCents = Number(row.total_amount_cents);
     const currency = (row.currency || "EUR").toUpperCase();
 
