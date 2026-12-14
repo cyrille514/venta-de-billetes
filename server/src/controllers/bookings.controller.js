@@ -32,20 +32,9 @@ export async function listBookings(req, res, next) {
       `SELECT
          b.*,
          t.origin,
-         t.destination,
-         p.provider,
-         p.provider_payment_id,
-         p.payment_method_type,
-         p.status AS payment_status
+         t.destination
        FROM bookings b
-       INNER JOIN trips t ON t.id = b.trip_id
-       LEFT JOIN payments p ON p.id = (
-         SELECT p2.id
-         FROM payments p2
-         WHERE p2.booking_id = b.id
-         ORDER BY p2.id DESC
-         LIMIT 1
-       )
+       LEFT JOIN trips t ON t.id = b.trip_id
        ORDER BY b.id DESC
        LIMIT 50`,
     );
@@ -53,6 +42,9 @@ export async function listBookings(req, res, next) {
     return res.json({ bookings: rows });
   } catch (err) {
     console.error("Error en listBookings:", err);
-    return next(err);
+    return res.status(500).json({
+      error: err?.sqlMessage || err?.message || "Error al listar reservas",
+      code: err?.code || "LIST_BOOKINGS_ERROR",
+    });
   }
 }
