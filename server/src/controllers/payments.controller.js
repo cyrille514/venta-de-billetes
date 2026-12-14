@@ -374,11 +374,22 @@ export async function refundPayment(req, res) {
       [record.booking_id],
     );
 
+    // Ré-incrémente les places disponibles si la colonne existe dans trips
     if (!alreadyRefundedOnStripe && record.trip_id) {
-      await connection.query(
-        `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
-        [Number(record.seats_count) || 1, record.trip_id],
-      );
+      const seatsToRestore = Number(record.seats_count) || 1;
+      for (const colName of ["available_seats", "seats_available"]) {
+        try {
+          await connection.query(
+            `UPDATE trips SET \`${colName}\` = \`${colName}\` + ? WHERE id = ?`,
+            [seatsToRestore, record.trip_id],
+          );
+          break;
+        } catch (seatErr) {
+          if (seatErr?.code !== "ER_BAD_FIELD_ERROR") {
+            throw seatErr;
+          }
+        }
+      }
     }
 
     await connection.commit();
