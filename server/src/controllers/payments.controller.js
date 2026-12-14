@@ -170,7 +170,12 @@ export async function createCheckoutSession(req, res) {
     return res.json({ url: session.url, sessionId: session.id });
   } catch (err) {
     console.error("Error en createCheckoutSession:", err);
-    return res.status(500).json({ error: "Error al iniciar el pago en línea" });
+    return res.status(500).json({
+      error:
+        err?.raw?.message ||
+        err?.message ||
+        "Error al iniciar el pago en línea",
+    });
   }
 }
 
@@ -265,20 +270,24 @@ export async function verifyPaymentSession(req, res) {
     });
   } catch (err) {
     console.error("Error en verifyPaymentSession:", err);
-    return res.status(500).json({ error: "Error al verificar el pago" });
+    return res.status(500).json({
+      error: err?.raw?.message || err?.message || "Error al verificar el pago",
+    });
   }
 }
 
 export async function refundPayment(req, res) {
+  const numericBookingId = Number(req.params.bookingId);
+  if (!numericBookingId) {
+    return res.status(400).json({ error: "bookingId es obligatorio" });
+  }
+
   const connection = await pool.getConnection();
+  let inTransaction = false;
+
   try {
-    const { bookingId } = req.params;
-
-    if (!bookingId) {
-      return res.status(400).json({ error: "bookingId es obligatorio" });
-    }
-
     await connection.beginTransaction();
+    inTransaction = true;
 
     const [rows] = await connection.query(
       `SELECT
@@ -295,12 +304,13 @@ export async function refundPayment(req, res) {
        WHERE b.id = ?
        ORDER BY p.id DESC
        LIMIT 1`,
-      [bookingId],
+      [numericBookingId],
     );
 
     const record = rows[0];
     if (!record) {
       await connection.rollback();
+      inTransaction = false;
       return res.status(404).json({ error: "Pago o reserva no encontrados" });
     }
 
@@ -309,11 +319,13 @@ export async function refundPayment(req, res) {
       record.booking_status === "refunded"
     ) {
       await connection.rollback();
+      inTransaction = false;
       return res.status(400).json({ error: "Este billete ya fue reembolsado" });
     }
 
     if (record.payment_status !== "succeeded") {
       await connection.rollback();
+      inTransaction = false;
       return res
         .status(400)
         .json({ error: "Solo se pueden reembolsar pagos completados" });
@@ -341,15 +353,30 @@ export async function refundPayment(req, res) {
 
     await connection.query(
       `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
-      [record.seats_count, record.trip_id],
+      [Number(record.seats_count) || 1, record.trip_id],
     );
 
     await connection.commit();
-    return res.json({ refunded: true, bookingId: Number(bookingId) });
+    inTransaction = false;
+
+    return res.json({ refunded: true, bookingId: numericBookingId });
   } catch (err) {
-    await connection.rollback();
+    if (inTransaction) {
+      try {
+        await connection.rollback();
+      } catch {
+        // Ignorer l'erreur de rollback si la connexion est déjà fermée
+      }
+    }
     console.error("Error en refundPayment:", err);
-    return res.status(500).json({ error: "Error al procesar el reembolso" });
+    return res.status(500).json({
+      error:
+        err?.raw?.message ||
+        err?.sqlMessage ||
+        err?.message ||
+        "Error al procesar el reembolso",
+      code: err?.code || "REFUND_ERROR",
+    });
   } finally {
     connection.release();
   }
