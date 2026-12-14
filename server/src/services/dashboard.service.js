@@ -7,33 +7,38 @@ export async function getDashboardSummary({ days = 30 } = {}) {
   const [[grossRows], [refundRows], [ticketsRows], [breakdownRows]] =
     await Promise.all([
       pool.execute(
-        `SELECT COALESCE(SUM(amount_cents), 0) AS gross_cents, COUNT(*) AS successful_payments
-       FROM payments
-       WHERE status IN ('succeeded', 'partially_refunded', 'refunded')
-         AND COALESCE(paid_at, created_at) >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
+        `SELECT COALESCE(SUM(amount_cents), 0) AS gross_cents,
+                COUNT(*) AS successful_payments
+         FROM payments
+         WHERE status IN ('succeeded', 'partially_refunded', 'refunded')
+           AND COALESCE(paid_at, created_at) >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
         [periodDays],
       ),
       pool.execute(
-        `SELECT COALESCE(SUM(amount_cents), 0) AS refunded_cents, COUNT(*) AS refunded_count
-       FROM refunds
-       WHERE status = 'succeeded'
-         AND COALESCE(refunded_at, created_at) >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
+        `SELECT COALESCE(SUM(amount_cents), 0) AS refunded_cents,
+                COUNT(*) AS refunded_count
+         FROM payments
+         WHERE status = 'refunded'
+           AND COALESCE(paid_at, created_at) >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
         [periodDays],
       ),
       pool.execute(
-        `SELECT COUNT(*) AS confirmed_bookings, COALESCE(SUM(seats_count), 0) AS tickets_sold
-       FROM bookings
-       WHERE status = 'confirmed'
-         AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
+        `SELECT COUNT(*) AS confirmed_bookings,
+                COALESCE(SUM(seats_count), 0) AS tickets_sold
+         FROM bookings
+         WHERE status = 'confirmed'
+           AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)`,
         [periodDays],
       ),
       pool.execute(
         `SELECT t.transport_type,
-              COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.seats_count ELSE 0 END), 0) AS tickets_sold,
-              COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.total_amount_cents ELSE 0 END), 0) AS gross_cents
-       FROM trips t
-       LEFT JOIN bookings b ON b.trip_id = t.id AND b.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
-       GROUP BY t.transport_type`,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.seats_count ELSE 0 END), 0) AS tickets_sold,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.total_amount_cents ELSE 0 END), 0) AS gross_cents
+         FROM trips t
+         LEFT JOIN bookings b
+           ON b.trip_id = t.id
+          AND b.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+         GROUP BY t.transport_type`,
         [periodDays],
       ),
     ]);
