@@ -6,17 +6,11 @@ import {
   verifyPaymentSession,
   loginRequest,
   fetchDashboardSummary,
+  fetchBookingsList,
+  refundBookingRequest,
 } from "./services/api";
 import { SearchForm } from "./components/SearchForm";
 import { TripCard } from "./components/TripCard";
-
-const rawApiUrl = (import.meta.env.VITE_API_URL || "http://localhost:4000")
-  .trim()
-  .replace(/\/$/, "");
-
-const API_BASE_URL = rawApiUrl.endsWith("/api")
-  ? rawApiUrl.slice(0, -4)
-  : rawApiUrl;
 
 const PAYMENT_METHODS = [
   { id: "card", label: "Tarjeta (Crédito / Débito)", badge: "Stripe" },
@@ -60,19 +54,11 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bookings`, {
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
-      });
-      if (!res.ok) {
-        setBookings([]);
-        return;
-      }
-      const data = await res.json();
+      const data = await fetchBookingsList(authToken);
       setBookings(data.bookings || []);
-    } catch {
+    } catch (err) {
       setBookings([]);
+      setError(err.message);
     }
   };
 
@@ -254,21 +240,7 @@ export default function App() {
     setError("");
 
     try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/payments/${bookingId}/refund`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Error al reembolsar el billete");
-      }
-
+      await refundBookingRequest(bookingId, token);
       await Promise.all([loadSummary(token), loadBookings(token), loadTrips()]);
     } catch (err) {
       setError(err.message);
