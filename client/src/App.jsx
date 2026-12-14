@@ -10,6 +10,10 @@ import {
 import { SearchForm } from "./components/SearchForm";
 import { TripCard } from "./components/TripCard";
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:4000"
+).replace(/\/$/, "");
+
 const PAYMENT_METHODS = [
   { id: "card", label: "Tarjeta (Crédito / Débito)", badge: "Stripe" },
   { id: "bizum", label: "Bizum", badge: "Móvil ES" },
@@ -28,11 +32,13 @@ export default function App() {
   const [error, setError] = useState("");
   const [searchResetKey, setSearchResetKey] = useState(0);
 
-  // Estado de sesión y dashboard
+  // Estado de sesión, dashboard y reembolsos
   const [token, setToken] = useState(() => localStorage.getItem("token") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [summary, setSummary] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [refundingId, setRefundingId] = useState(null);
 
   const loadTrips = async (filters = {}) => {
     try {
@@ -41,6 +47,28 @@ export default function App() {
       setTrips(data.trips || []);
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const loadBookings = async (authToken) => {
+    if (!authToken) {
+      setBookings([]);
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/bookings`, {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+      if (!res.ok) {
+        setBookings([]);
+        return;
+      }
+      const data = await res.json();
+      setBookings(data.bookings || []);
+    } catch {
+      setBookings([]);
     }
   };
 
@@ -55,7 +83,12 @@ export default function App() {
 
   useEffect(() => {
     loadTrips();
-    if (token) loadSummary(token);
+    if (token) {
+      loadSummary(token);
+      loadBookings(token);
+    } else {
+      setBookings([]);
+    }
   }, [token]);
 
   useEffect(() => {
@@ -74,7 +107,10 @@ export default function App() {
           if (verified.ticket) {
             setTicket(verified.ticket);
             loadTrips();
-            if (token) loadSummary(token);
+            if (token) {
+              loadSummary(token);
+              loadBookings(token);
+            }
           }
         } catch (err) {
           setError(err.message);
@@ -98,6 +134,9 @@ export default function App() {
     setError("");
     setSearchResetKey((prev) => prev + 1);
     await loadTrips();
+    if (token) {
+      await Promise.all([loadSummary(token), loadBookings(token)]);
+    }
   };
 
   const handleLogin = async (e) => {
@@ -118,6 +157,7 @@ export default function App() {
     localStorage.removeItem("token");
     setToken("");
     setSummary(null);
+    setBookings([]);
   };
 
   const handleSelectTrip = (trip) => {
@@ -152,7 +192,10 @@ export default function App() {
       });
       setSelectedTrip(null);
       loadTrips();
-      if (token) loadSummary(token);
+      if (token) {
+        loadSummary(token);
+        loadBookings(token);
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -190,11 +233,43 @@ export default function App() {
       }
 
       setPendingBooking(null);
-      if (token) loadSummary(token);
+      if (token) {
+        loadSummary(token);
+        loadBookings(token);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setPaying(false);
+    }
+  };
+
+  const handleRefund = async (bookingId) => {
+    if (!token || !bookingId) return;
+    setRefundingId(bookingId);
+    setError("");
+
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/api/payments/${bookingId}/refund`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Error al reembolsar el billete");
+      }
+
+      await Promise.all([loadSummary(token), loadBookings(token), loadTrips()]);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRefundingId(null);
     }
   };
 
@@ -322,6 +397,85 @@ export default function App() {
                 Tren: {summary.breakdownByTransport.train.ticketsSold} · Bus:{" "}
                 {summary.breakdownByTransport.bus.ticketsSold}
               </p>
+            </div>
+          </section>
+        )}
+
+        {token && bookings.length > 0 && (
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
+            <h2 className="mb-3 text-sm font-bold text-slate-900">
+              Reservas recientes y reembolsos
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3">Localizador</th>
+                    <th className="py-2 pr-3">Pasajero</th>
+                    <th className="py-2 pr-3">Trayecto</th>
+                    <th className="py-2 pr-3">Importe</th>
+                    <th className="py-2 pr-3">Estado</th>
+                    <th className="py-2 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bookings.map((b) => {
+                    const isRefunded =
+                      b.status === "refunded" ||
+                      b.payment_status === "refunded";
+                    const canRefund =
+                      !isRefunded &&
+                      (b.status === "confirmed" ||
+                        b.payment_status === "succeeded");
+
+                    return (
+                      <tr key={b.id}>
+                        <td className="py-2.5 pr-3 font-mono font-bold text-slate-900">
+                          {b.locator_code}
+                        </td>
+                        <td className="py-2.5 pr-3 text-slate-700">
+                          {b.passenger_name}
+                        </td>
+                        <td className="py-2.5 pr-3 text-slate-700">
+                          {b.origin} → {b.destination}
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-900">
+                          {formatPriceEuros(b)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`inline-block rounded px-2 py-0.5 font-semibold ${
+                              isRefunded
+                                ? "bg-amber-100 text-amber-800"
+                                : b.status === "confirmed"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {isRefunded ? "refunded" : b.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          {canRefund ? (
+                            <button
+                              type="button"
+                              disabled={refundingId === b.id}
+                              onClick={() => handleRefund(b.id)}
+                              className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                            >
+                              {refundingId === b.id
+                                ? "Reembolsando..."
+                                : "Reembolsar"}
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </section>
         )}

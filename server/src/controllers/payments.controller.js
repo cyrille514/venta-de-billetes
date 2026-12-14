@@ -268,3 +268,89 @@ export async function verifyPaymentSession(req, res) {
     return res.status(500).json({ error: "Error al verificar el pago" });
   }
 }
+
+export async function refundPayment(req, res) {
+  const connection = await pool.getConnection();
+  try {
+    const { bookingId } = req.params;
+
+    if (!bookingId) {
+      return res.status(400).json({ error: "bookingId es obligatorio" });
+    }
+
+    await connection.beginTransaction();
+
+    const [rows] = await connection.query(
+      `SELECT
+         b.id AS booking_id,
+         b.trip_id,
+         b.seats_count,
+         b.status AS booking_status,
+         p.id AS payment_id,
+         p.provider,
+         p.provider_payment_id,
+         p.status AS payment_status
+       FROM bookings b
+       INNER JOIN payments p ON p.booking_id = b.id
+       WHERE b.id = ?
+       ORDER BY p.id DESC
+       LIMIT 1`,
+      [bookingId],
+    );
+
+    const record = rows[0];
+    if (!record) {
+      await connection.rollback();
+      return res.status(404).json({ error: "Pago o reserva no encontrados" });
+    }
+
+    if (
+      record.payment_status === "refunded" ||
+      record.booking_status === "refunded"
+    ) {
+      await connection.rollback();
+      return res.status(400).json({ error: "Este billete ya fue reembolsado" });
+    }
+
+    if (record.payment_status !== "succeeded") {
+      await connection.rollback();
+      return res
+        .status(400)
+        .json({ error: "Solo se pueden reembolsar pagos completados" });
+    }
+
+    if (
+      stripe &&
+      record.provider === "stripe" &&
+      record.provider_payment_id?.startsWith("pi_")
+    ) {
+      await stripe.refunds.create({
+        payment_intent: record.provider_payment_id,
+      });
+    }
+
+    await connection.query(
+      `UPDATE payments SET status = 'refunded' WHERE id = ?`,
+      [record.payment_id],
+    );
+
+    await connection.query(
+      `UPDATE bookings SET status = 'refunded', updated_at = NOW() WHERE id = ?`,
+      [record.booking_id],
+    );
+
+    await connection.query(
+      `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
+      [record.seats_count, record.trip_id],
+    );
+
+    await connection.commit();
+    return res.json({ refunded: true, bookingId: Number(bookingId) });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Error en refundPayment:", err);
+    return res.status(500).json({ error: "Error al procesar el reembolso" });
+  } finally {
+    connection.release();
+  }
+}
