@@ -56,12 +56,13 @@ async function fetchBookingWithTrip(bookingId) {
 export async function createCheckoutSession(req, res) {
   try {
     const { bookingId, paymentMethod = "card" } = req.body;
+    const numericBookingId = Number(bookingId);
 
-    if (!bookingId) {
+    if (!numericBookingId) {
       return res.status(400).json({ error: "bookingId es obligatorio" });
     }
 
-    const row = await fetchBookingWithTrip(bookingId);
+    const row = await fetchBookingWithTrip(numericBookingId);
     if (!row) {
       return res.status(404).json({ error: "Reserva no encontrada" });
     }
@@ -173,6 +174,7 @@ export async function createCheckoutSession(req, res) {
     return res.status(500).json({
       error:
         err?.raw?.message ||
+        err?.sqlMessage ||
         err?.message ||
         "Error al iniciar el pago en línea",
     });
@@ -187,7 +189,7 @@ export async function verifyPaymentSession(req, res) {
       return res.status(400).json({ error: "Falta session_id o bookingId" });
     }
 
-    let targetBookingId = bookingId;
+    let targetBookingId = bookingId ? Number(bookingId) : null;
     let paymentIntentOrSessionId = sessionId || null;
     let resolvedMethod = null;
 
@@ -202,7 +204,11 @@ export async function verifyPaymentSession(req, res) {
           .json({ paid: false, error: "El pago aún no está completado" });
       }
 
-      targetBookingId = session.metadata?.bookingId || targetBookingId;
+      const metaBookingId = session.metadata?.bookingId
+        ? Number(session.metadata.bookingId)
+        : null;
+      targetBookingId = metaBookingId || targetBookingId;
+
       paymentIntentOrSessionId =
         typeof session.payment_intent === "string"
           ? session.payment_intent
@@ -271,7 +277,11 @@ export async function verifyPaymentSession(req, res) {
   } catch (err) {
     console.error("Error en verifyPaymentSession:", err);
     return res.status(500).json({
-      error: err?.raw?.message || err?.message || "Error al verificar el pago",
+      error:
+        err?.raw?.message ||
+        err?.sqlMessage ||
+        err?.message ||
+        "Error al verificar el pago",
     });
   }
 }
@@ -364,7 +374,7 @@ export async function refundPayment(req, res) {
       [record.booking_id],
     );
 
-    if (!alreadyRefundedOnStripe) {
+    if (!alreadyRefundedOnStripe && record.trip_id) {
       await connection.query(
         `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
         [Number(record.seats_count) || 1, record.trip_id],
