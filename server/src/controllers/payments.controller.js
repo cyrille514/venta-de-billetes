@@ -331,14 +331,27 @@ export async function refundPayment(req, res) {
         .json({ error: "Solo se pueden reembolsar pagos completados" });
     }
 
+    let alreadyRefundedOnStripe = false;
+
     if (
       stripe &&
       record.provider === "stripe" &&
       record.provider_payment_id?.startsWith("pi_")
     ) {
-      await stripe.refunds.create({
-        payment_intent: record.provider_payment_id,
-      });
+      try {
+        await stripe.refunds.create({
+          payment_intent: record.provider_payment_id,
+        });
+      } catch (stripeErr) {
+        const stripeMsg = stripeErr?.raw?.message || stripeErr?.message || "";
+        alreadyRefundedOnStripe =
+          stripeErr?.code === "charge_already_refunded" ||
+          /already been refunded/i.test(stripeMsg);
+
+        if (!alreadyRefundedOnStripe) {
+          throw stripeErr;
+        }
+      }
     }
 
     await connection.query(
@@ -351,15 +364,21 @@ export async function refundPayment(req, res) {
       [record.booking_id],
     );
 
-    await connection.query(
-      `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
-      [Number(record.seats_count) || 1, record.trip_id],
-    );
+    if (!alreadyRefundedOnStripe) {
+      await connection.query(
+        `UPDATE trips SET seats_count = seats_count + ? WHERE id = ?`,
+        [Number(record.seats_count) || 1, record.trip_id],
+      );
+    }
 
     await connection.commit();
     inTransaction = false;
 
-    return res.json({ refunded: true, bookingId: numericBookingId });
+    return res.json({
+      refunded: true,
+      alreadyRefundedOnStripe,
+      bookingId: numericBookingId,
+    });
   } catch (err) {
     if (inTransaction) {
       try {
