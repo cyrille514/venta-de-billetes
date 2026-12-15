@@ -7,6 +7,7 @@ import tripsRoutes from "./routes/trips.routes.js";
 import bookingsRoutes from "./routes/bookings.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import paymentsRoutes from "./routes/payments.routes.js";
+import { handleStripeWebhook } from "./controllers/webhooks.controller.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
 
 dotenv.config();
@@ -28,6 +29,13 @@ app.use(
       return callback(new Error("Origen no permitido por CORS"));
     },
   }),
+);
+
+// Doit rester AVANT app.use(express.json()) pour conserver le Buffer brut
+app.post(
+  "/api/webhooks/stripe",
+  express.raw({ type: "application/json" }),
+  handleStripeWebhook,
 );
 
 app.use(express.json());
