@@ -18,14 +18,13 @@ export function HeroBanner({ onExploreTrips }) {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="info">Tren y Autobús</Badge>
-              <Badge tone="neutral">Confirmación inmediata</Badge>
             </div>
 
             <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl lg:text-3xl">
               Viaja en autobús y tren con billetes claros y sin esperas
             </h2>
 
-            <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
+            <p className="text-sm leading-relaxed text-green-600 sm:text-base">
               Compara rutas, horarios y plazas disponibles en un solo lugar,
               completa tu reserva en minutos y descarga o imprime tu billete al
               instante.

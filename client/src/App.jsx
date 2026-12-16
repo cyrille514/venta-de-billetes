@@ -68,14 +68,11 @@ export default function App() {
               </Button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold text-white">
-                    RB
-                  </span>
-                  <h1 className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-                    Rail &amp; Bus Tickets
+                  <h1 className="truncate text-base font-bold tracking-tight text-black sm:text-lg">
+                    Best-Price-Tickets
                   </h1>
                 </div>
-                <p className="hidden truncate text-xs text-slate-500 sm:block">
+                <p className="hidden truncate text-xl text-black">
                   Reserva de billetes, pago en línea y panel de control
                 </p>
               </div>
