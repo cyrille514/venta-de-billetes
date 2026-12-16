@@ -34,7 +34,7 @@ export default function Navbar({
             <button
               type="button"
               onClick={onNavigateHome}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-gray-600 bg-indigo-600 px-3 text-xl font-medium text-black shadow-2xs transition hover:bg-slate-50 hover:text-slate-900"
             >
               ← Volver
             </button>
@@ -51,7 +51,7 @@ export default function Navbar({
               <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
                 Rail &amp; Bus Tickets
               </h1>
-              <p className="hidden truncate text-xs text-slate-500 sm:block">
+              <p className="hidden truncate text-xs text-black sm:block">
                 Reserva de billetes y gestión operativa
               </p>
             </div>
@@ -62,13 +62,13 @@ export default function Navbar({
         <div className="flex shrink-0 items-center gap-2.5">
           {user ? (
             <>
-              <span className="hidden max-w-[180px] truncate text-xs font-medium text-slate-600 md:inline">
+              <span className="hidden max-w-[180px] truncate text-xs font-medium text-black md:inline">
                 {user.email}
               </span>
               <button
                 type="button"
                 onClick={onLogout}
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-gray-500 bg-violet-400 px-3.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
               >
                 Cerrar sesión
               </button>
