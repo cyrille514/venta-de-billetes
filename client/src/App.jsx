@@ -69,7 +69,7 @@ export default function App() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate text-base font-bold tracking-tight text-black sm:text-lg">
-                    Best-Price-Tickets
+                    Ease-Viaje
                   </h1>
                 </div>
                 <p className="hidden truncate text-xl text-black">
