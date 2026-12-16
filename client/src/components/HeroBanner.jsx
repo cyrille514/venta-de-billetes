@@ -24,7 +24,7 @@ export function HeroBanner({ onExploreTrips }) {
               Viaja en autobús y tren con billetes claros y sin esperas
             </h2>
 
-            <p className="text-sm leading-relaxed text-green-600 sm:text-base">
+            <p className="text-sm  text-green-500 sm:text-base">
               Compara rutas, horarios y plazas disponibles en un solo lugar,
               completa tu reserva en minutos y descarga o imprime tu billete al
               instante.
