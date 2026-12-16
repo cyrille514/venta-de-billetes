@@ -68,7 +68,7 @@ export default function App() {
               </Button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="truncate text-base font-bold tracking-tight text-black sm:text-lg">
+                  <h1 className="truncate text-base font-bold tracking-tight text-violet-600 sm:text-lg">
                     Ease-Viaje
                   </h1>
                 </div>
