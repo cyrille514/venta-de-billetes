@@ -63,9 +63,6 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <Button variant="secondary" size="sm" onClick={handleGoHome}>
-                ← Volver
-              </Button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="truncate text-base font-bold tracking-tight text-violet-600 sm:text-lg">
