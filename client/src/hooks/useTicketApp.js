@@ -16,6 +16,36 @@ export const PAYMENT_METHODS = [
   { id: "wallet", label: "Apple Pay / Google Pay", badge: "Express" },
 ];
 
+function applyClientTripFilters(list, filters = {}) {
+  if (!Array.isArray(list)) return [];
+
+  const originQuery = (filters.origin || "").trim().toLowerCase();
+  const destinationQuery = (filters.destination || "").trim().toLowerCase();
+  const transportQuery = (filters.transportType || "").trim().toLowerCase();
+
+  return list.filter((trip) => {
+    const tripOrigin = String(trip.origin || "").toLowerCase();
+    const tripDestination = String(trip.destination || "").toLowerCase();
+    const tripTransport = String(
+      trip.transport_type || trip.transportType || trip.type || "",
+    ).toLowerCase();
+
+    if (originQuery && !tripOrigin.includes(originQuery)) {
+      return false;
+    }
+    if (destinationQuery && !tripDestination.includes(destinationQuery)) {
+      return false;
+    }
+    if (
+      (transportQuery === "bus" || transportQuery === "train") &&
+      tripTransport !== transportQuery
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function useTicketApp() {
   const [trips, setTrips] = useState([]);
   const [selectedTrip, setSelectedTrip] = useState(null);
@@ -41,7 +71,8 @@ export function useTicketApp() {
     try {
       setError("");
       const data = await fetchTrips(filters);
-      setTrips(data.trips || []);
+      const rawTrips = Array.isArray(data) ? data : data?.trips || [];
+      setTrips(applyClientTripFilters(rawTrips, filters));
     } catch (err) {
       setError(err.message);
     }

@@ -11,15 +11,25 @@ export function SearchForm({ onSearch, loading = false, t = fallbackT }) {
   const [destination, setDestination] = useState("");
   const [transportType, setTransportType] = useState("");
 
-  function handleFormSubmit(event) {
-    event.preventDefault();
+  function emitSearch(nextOrigin, nextDestination, nextTransportType) {
     if (typeof onSearch === "function") {
       onSearch({
-        origin: origin.trim(),
-        destination: destination.trim(),
-        transportType,
+        origin: nextOrigin.trim(),
+        destination: nextDestination.trim(),
+        transportType: nextTransportType,
       });
     }
+  }
+
+  function handleFormSubmit(event) {
+    event.preventDefault();
+    emitSearch(origin, destination, transportType);
+  }
+
+  function handleTransportChange(event) {
+    const nextTransport = event.target.value;
+    setTransportType(nextTransport);
+    emitSearch(origin, destination, nextTransport);
   }
 
   return (
@@ -52,12 +62,12 @@ export function SearchForm({ onSearch, loading = false, t = fallbackT }) {
             <select
               id="search-transport"
               value={transportType}
-              onChange={(e) => setTransportType(e.target.value)}
+              onChange={handleTransportChange}
               className={INPUT_CLASS}
             >
               <option value="">{t("allTransport")}</option>
-              <option value="train">{t("trainOnly")}</option>
               <option value="bus">{t("busOnly")}</option>
+              <option value="train">{t("trainOnly")}</option>
             </select>
           </Field>
         </div>
