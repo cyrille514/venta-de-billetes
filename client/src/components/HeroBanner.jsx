@@ -2,10 +2,13 @@ import Button from "./ui/Button";
 import { Badge } from "./ui/Feedback";
 import { Icon } from "./ui/Icon";
 
-// Remplace cette URL par une image locale (ex: /images/travel-bus.jpg dans client/public/images/)
-// si tu veux éviter toute dépendance externe ou blocage réseau.
-const BUS_HERO_IMAGE =
+// Remplace ces URLs par des images locales dans client/public/images/
+// (ex: /images/travel-bus.jpg et /images/travel-train.jpg) pour un chargement instantané.
+const BUS_IMAGE =
   "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=80";
+
+const TRAIN_IMAGE =
+  "https://images.unsplash.com/photo-1474487548417-781cb71495f3?auto=format&fit=crop&w=1400&q=80";
 
 export function HeroBanner({
   onExploreTrips,
@@ -16,10 +19,10 @@ export function HeroBanner({
   return (
     <section
       aria-label="Presentación de la aplicación"
-      className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+      className="min-w-0 overflow-hidden rounded-2xl border border-gray-400 bg-white shadow-xs"
     >
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        <div className="flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-7 lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-7 lg:col-span-5">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="info">Tren y Autobús</Badge>
@@ -46,13 +49,31 @@ export function HeroBanner({
           </div>
         </div>
 
-        <div className="relative min-h-[210px] min-w-0 bg-slate-100 sm:min-h-[260px] lg:col-span-5">
-          <img
-            src={BUS_HERO_IMAGE}
-            alt="Autobuses de viaje modernos listos para ruta"
-            loading="lazy"
-            className="h-full w-full object-cover object-center"
-          />
+        {/* Deux images empilées verticalement dans un grand format */}
+        <div className="flex min-w-0 flex-col gap-2.5 bg-slate-100 p-2.5 lg:col-span-7 lg:border-l lg:border-gray-400">
+          <figure className="relative h-52 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-60 lg:h-64">
+            <img
+              src={BUS_IMAGE}
+              alt="Autobús moderno de larga distancia"
+              loading="lazy"
+              className="h-full w-full object-cover object-center"
+            />
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+              Bus
+            </figcaption>
+          </figure>
+
+          <figure className="relative h-52 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-60 lg:h-64">
+            <img
+              src={TRAIN_IMAGE}
+              alt="Tren moderno en vía férrea"
+              loading="lazy"
+              className="h-full w-full object-cover object-center"
+            />
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+              Train
+            </figcaption>
+          </figure>
         </div>
       </div>
     </section>
