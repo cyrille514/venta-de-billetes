@@ -3,13 +3,18 @@ import Button from "./ui/Button";
 import { Badge } from "./ui/Feedback";
 import { Icon } from "./ui/Icon";
 import { formatCents, formatTime } from "../utils/formatters";
+import { getTranslation } from "../utils/translations";
 
-export function TripCard({ trip, onSelect }) {
+const fallbackT = getTranslation("es");
+
+export function TripCard({ trip, onSelect, t = fallbackT }) {
   const isTrain = trip.transport_type === "train";
-  const transportLabel = isTrain ? "Tren" : "Bus";
+  const transportLabel = isTrain ? t("trainOnly") : t("busOnly");
   const badgeTone = isTrain ? "info" : "neutral";
   const seats = Number(trip.available_seats ?? 0);
   const isSoldOut = seats <= 0;
+  const seatsText =
+    seats === 1 ? `1 ${t("seatSingular")}` : `${seats} ${t("seatsPlural")}`;
 
   return (
     <Card bodyClassName="p-4 sm:p-5">
@@ -28,7 +33,7 @@ export function TripCard({ trip, onSelect }) {
             </span>
             <span className="text-xs text-slate-400">·</span>
             <span className="text-xs font-medium text-slate-600 tabular-nums">
-              {isSoldOut ? "Sin plazas" : `${seats} plazas libres`}
+              {isSoldOut ? t("soldOutSeats") : seatsText}
             </span>
           </div>
 
@@ -43,13 +48,13 @@ export function TripCard({ trip, onSelect }) {
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
             <span>
-              Salida:{" "}
+              {t("departureLabel")}{" "}
               <strong className="font-medium text-slate-900">
                 {formatTime(trip.departure_at)}
               </strong>
             </span>
             <span>
-              Llegada:{" "}
+              {t("arrivalLabel")}{" "}
               <strong className="font-medium text-slate-900">
                 {formatTime(trip.arrival_at)}
               </strong>
@@ -59,7 +64,7 @@ export function TripCard({ trip, onSelect }) {
 
         <div className="flex shrink-0 items-center justify-between gap-4 border-t border-slate-100 pt-3 sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:pt-0">
           <div className="text-left sm:text-right">
-            <p className="text-xs text-slate-500">Desde</p>
+            <p className="text-xs text-slate-500">{t("fromPrice")}</p>
             <p className="text-lg font-bold tracking-tight text-slate-900 tabular-nums">
               {formatCents(trip.price_cents)}
             </p>
@@ -72,7 +77,7 @@ export function TripCard({ trip, onSelect }) {
             onClick={() => onSelect && onSelect(trip)}
             className="sm:min-w-[120px]"
           >
-            {isSoldOut ? "Agotado" : "Seleccionar"}
+            {isSoldOut ? t("soldOutAction") : t("selectTrip")}
           </Button>
         </div>
       </div>

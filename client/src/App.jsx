@@ -1,6 +1,9 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PAYMENT_METHODS, useTicketApp } from "./hooks/useTicketApp";
 import { formatCents, formatItemPrice } from "./utils/formatters";
+import { getTranslation } from "./utils/translations";
+import { LanguageSelector } from "./components/LanguageSelector";
+import { SocialFooter } from "./components/SocialFooter";
 import { HeroBanner } from "./components/HeroBanner";
 import { SearchForm } from "./components/SearchForm";
 import { TripCard } from "./components/TripCard";
@@ -13,6 +16,15 @@ import { INPUT_CLASS } from "./components/ui/Field";
 
 export default function App() {
   const searchSectionRef = useRef(null);
+  const [lang, setLang] = useState(
+    () => localStorage.getItem("app_lang") || "es",
+  );
+  const t = getTranslation(lang);
+
+  useEffect(() => {
+    localStorage.setItem("app_lang", lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const {
     trips,
@@ -57,88 +69,90 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen max-w-full overflow-x-hidden bg-slate-50 text-slate-900 antialiased">
+    <div className="flex min-h-screen max-w-full flex-col overflow-x-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Cabecera SaaS */}
-      <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 backdrop-blur-xs print:hidden">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+      <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 backdrop-blur-sm print:hidden">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div className="flex min-w-0 items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-base font-bold tracking-tight text-violet-600 sm:text-lg">
-                    Ease-Viaje
-                  </h1>
-                </div>
-                <p className="hidden truncate text-xl text-black">
-                  Reserva de billetes, pago en línea y panel de control
-                </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-base font-bold tracking-tight text-violet-600 sm:text-lg">
+                  {t("appTitle")}
+                </h1>
               </div>
+              <p className="hidden truncate text-xl text-black">
+                {t("appSubtitle")}
+              </p>
             </div>
 
-            {token && (
+            <div className="flex shrink-0 items-center gap-2 lg:hidden">
+              <LanguageSelector value={lang} onChange={setLang} />
+              {token && (
+                <Button variant="secondary" size="sm" onClick={handleLogout}>
+                  {t("logout")}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-3">
+            <div className="hidden lg:block">
+              <LanguageSelector value={lang} onChange={setLang} />
+            </div>
+
+            {token ? (
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={handleLogout}
-                className="lg:hidden"
+                className="hidden lg:inline-flex"
               >
-                Cerrar sesión
+                {t("logout")}
               </Button>
+            ) : (
+              <form
+                onSubmit={handleLogin}
+                className="grid w-full grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] lg:w-auto"
+              >
+                <input
+                  type="email"
+                  required
+                  placeholder={t("operatorEmail")}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+                <input
+                  type="password"
+                  required
+                  placeholder={t("password")}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+                <Button
+                  type="submit"
+                  variant="dark"
+                  size="md"
+                  loading={loggingIn}
+                  className="w-full sm:w-auto"
+                >
+                  {t("login")}
+                </Button>
+              </form>
             )}
           </div>
-
-          {token ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleLogout}
-              className="hidden lg:inline-flex"
-            >
-              Cerrar sesión
-            </Button>
-          ) : (
-            <form
-              onSubmit={handleLogin}
-              className="grid w-full grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] lg:w-auto"
-            >
-              <input
-                type="email"
-                required
-                placeholder="Correo operador"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={INPUT_CLASS}
-              />
-              <input
-                type="password"
-                required
-                placeholder="Contraseña"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={INPUT_CLASS}
-              />
-              <Button
-                type="submit"
-                variant="dark"
-                size="md"
-                loading={loggingIn}
-                className="w-full sm:w-auto"
-              >
-                Entrar
-              </Button>
-            </form>
-          )}
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {/* Mensaje de error */}
         {error && (
           <div className="print:hidden">
             <AlertBanner
               message={error}
               tone="danger"
-              actionLabel="← Volver"
+              actionLabel={t("back")}
               onAction={handleGoHome}
             />
           </div>
@@ -152,7 +166,7 @@ export default function App() {
           >
             <Card bodyClassName="p-5">
               <p className="text-xs font-medium text-slate-500">
-                Ingresos netos (30d)
+                {t("netRevenue")}
               </p>
               <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
                 {formatCents(summary.kpis?.netRevenueCents)}
@@ -161,7 +175,7 @@ export default function App() {
 
             <Card bodyClassName="p-5">
               <p className="text-xs font-medium text-slate-500">
-                Billetes vendidos
+                {t("ticketsSold")}
               </p>
               <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
                 {summary.kpis?.ticketsSold ?? 0}
@@ -169,7 +183,9 @@ export default function App() {
             </Card>
 
             <Card bodyClassName="p-5">
-              <p className="text-xs font-medium text-slate-500">Reembolsos</p>
+              <p className="text-xs font-medium text-slate-500">
+                {t("refunds")}
+              </p>
               <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
                 {formatCents(summary.kpis?.refundedCents)}
               </p>
@@ -177,7 +193,7 @@ export default function App() {
 
             <Card bodyClassName="p-5">
               <p className="text-xs font-medium text-slate-500">
-                Tren vs Bus (billetes)
+                {t("trainVsBus")}
               </p>
               <p className="mt-2 flex flex-wrap items-center gap-1.5 text-base font-bold tracking-tight text-slate-900 tabular-nums sm:text-lg">
                 <Icon name="train" className="h-4 w-4 text-indigo-600" />
@@ -347,7 +363,12 @@ export default function App() {
         {/* Página de presentación con imagen de autobuses */}
         {!selectedTrip && !pendingBooking && !ticket && (
           <div className="print:hidden">
-            <HeroBanner onExploreTrips={handleScrollToSearch} />
+            <HeroBanner
+              onExploreTrips={handleScrollToSearch}
+              title={t("heroTitle")}
+              description={t("heroDesc")}
+              ctaLabel={t("exploreTrips")}
+            />
           </div>
         )}
 
@@ -363,16 +384,16 @@ export default function App() {
               title={`${selectedTrip.origin} → ${selectedTrip.destination}`}
               subtitle={
                 <>
-                  Nueva reserva · Importe total:{" "}
+                  {t("newBookingSubtitle")}{" "}
                   <strong className="text-slate-900 tabular-nums">
                     {formatItemPrice(selectedTrip)}
                   </strong>
                 </>
               }
-              badge={<Badge tone="info">Paso 1</Badge>}
+              badge={<Badge tone="info">{t("step1Badge")}</Badge>}
               actions={
                 <Button variant="secondary" size="sm" onClick={handleGoHome}>
-                  ← Volver
+                  {t("back")}
                 </Button>
               }
             >
@@ -381,7 +402,7 @@ export default function App() {
                   <input
                     type="text"
                     required
-                    placeholder="Nombre del pasajero"
+                    placeholder={t("passengerName")}
                     value={passengerName}
                     onChange={(e) => setPassengerName(e.target.value)}
                     className={INPUT_CLASS}
@@ -389,7 +410,7 @@ export default function App() {
                   <input
                     type="email"
                     required
-                    placeholder="Correo del pasajero"
+                    placeholder={t("passengerEmail")}
                     value={passengerEmail}
                     onChange={(e) => setPassengerEmail(e.target.value)}
                     className={INPUT_CLASS}
@@ -410,7 +431,7 @@ export default function App() {
                     loading={creatingBooking}
                     className="w-full sm:w-auto"
                   >
-                    Continuar al pago ({formatItemPrice(selectedTrip)})
+                    {t("continueToPayment")} ({formatItemPrice(selectedTrip)})
                   </Button>
                 </div>
               </form>
@@ -423,10 +444,10 @@ export default function App() {
           <div className="print:hidden">
             <Card
               title={`${pendingBooking.trip?.origin} → ${pendingBooking.trip?.destination}`}
-              subtitle={`Pasajero: ${pendingBooking.passengerName} (${pendingBooking.passengerEmail})`}
+              subtitle={`${t("passengerLabel")}: ${pendingBooking.passengerName} (${pendingBooking.passengerEmail})`}
               badge={
                 <>
-                  <Badge tone="warning">Pendiente de pago</Badge>
+                  <Badge tone="warning">{t("step2Badge")}</Badge>
                   <span className="font-mono text-xs font-bold text-slate-700 tabular-nums">
                     {pendingBooking.booking?.locator_code}
                   </span>
@@ -434,7 +455,7 @@ export default function App() {
               }
               actions={
                 <Button variant="secondary" size="sm" onClick={handleGoHome}>
-                  ← Volver
+                  {t("back")}
                 </Button>
               }
             >
@@ -448,7 +469,7 @@ export default function App() {
 
                 <div className="flex flex-col justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
                   <span className="text-base font-bold text-slate-900 tabular-nums">
-                    Total a pagar:{" "}
+                    {t("totalToPay")}{" "}
                     {formatItemPrice(
                       pendingBooking.booking || pendingBooking.trip,
                     )}
@@ -461,7 +482,7 @@ export default function App() {
                     onClick={handleOnlinePayment}
                     className="w-full sm:w-auto"
                   >
-                    {paying ? "Procesando pago..." : "Pagar ahora en línea"}
+                    {paying ? t("processingPayment") : t("payNow")}
                   </Button>
                 </div>
               </div>
@@ -475,20 +496,20 @@ export default function App() {
             title={`${ticket.trip?.origin} → ${ticket.trip?.destination}`}
             subtitle={
               <>
-                Localizador:{" "}
+                {t("locator")}{" "}
                 <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
                   {ticket.booking?.locator_code}
                 </span>
               </>
             }
-            badge={<Badge tone="success">Billete válido</Badge>}
+            badge={<Badge tone="success">{t("step3Badge")}</Badge>}
             actions={
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row print:hidden">
                 <Button variant="dark" size="md" onClick={handlePrintTicket}>
-                  Imprimir billete
+                  {t("printTicket")}
                 </Button>
                 <Button variant="success" size="md" onClick={handleGoHome}>
-                  ← Volver al inicio
+                  {t("backHome")}
                 </Button>
               </div>
             }
@@ -496,13 +517,15 @@ export default function App() {
           >
             <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <dt className="text-xs text-slate-500">Operador</dt>
+                <dt className="text-xs text-slate-500">{t("operator")}</dt>
                 <dd className="mt-0.5 font-semibold text-slate-900">
                   {ticket.trip?.operator_name || ticket.trip?.operator || "—"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Pasajero</dt>
+                <dt className="text-xs text-slate-500">
+                  {t("passengerLabel")}
+                </dt>
                 <dd className="mt-0.5 font-semibold text-slate-900">
                   {ticket.passengerName ||
                     ticket.booking?.passenger_name ||
@@ -510,13 +533,13 @@ export default function App() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Método de pago</dt>
+                <dt className="text-xs text-slate-500">{t("paymentMethod")}</dt>
                 <dd className="mt-0.5 font-semibold uppercase text-slate-900">
                   {ticket.booking?.payment_method || paymentMethod}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Total abonado</dt>
+                <dt className="text-xs text-slate-500">{t("totalPaid")}</dt>
                 <dd className="mt-0.5 font-bold text-slate-900 tabular-nums">
                   {formatItemPrice(ticket.booking || ticket.trip)}
                 </dd>
@@ -532,7 +555,7 @@ export default function App() {
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-              Trayectos disponibles
+              {t("availableTrips")}
             </h2>
             <Badge tone="neutral" className="tabular-nums">
               {trips.length}
@@ -542,7 +565,7 @@ export default function App() {
           {trips.length === 0 ? (
             <Card>
               <p className="text-center text-sm text-slate-500">
-                No se encontraron trayectos con los filtros seleccionados.
+                {t("noTripsFound")}
               </p>
             </Card>
           ) : (
@@ -558,6 +581,11 @@ export default function App() {
           )}
         </section>
       </main>
+
+      <SocialFooter
+        followText={t("followUs")}
+        rightsText={t("allRightsReserved")}
+      />
     </div>
   );
 }

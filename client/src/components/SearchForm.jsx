@@ -2,8 +2,11 @@ import { useState } from "react";
 import Card from "./ui/Card";
 import Button from "./ui/Button";
 import { Field, INPUT_CLASS } from "./ui/Field";
+import { getTranslation } from "../utils/translations";
 
-export function SearchForm({ onSearch, loading = false }) {
+const fallbackT = getTranslation("es");
+
+export function SearchForm({ onSearch, loading = false, t = fallbackT }) {
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
   const [transportType, setTransportType] = useState("");
@@ -20,44 +23,41 @@ export function SearchForm({ onSearch, loading = false }) {
   }
 
   return (
-    <Card
-      title="Buscar trayectos"
-      subtitle="Filtra por origen, destino y tipo de transporte disponible"
-    >
+    <Card title={t("searchTitle")} subtitle={t("searchSubtitle")}>
       <form onSubmit={handleFormSubmit} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field id="search-origin" label="Origen">
+          <Field id="search-origin" label={t("originLabel")}>
             <input
               id="search-origin"
               type="text"
               value={origin}
               onChange={(e) => setOrigin(e.target.value)}
-              placeholder="Ej. Barcelona"
+              placeholder={t("originPlaceholder")}
               className={INPUT_CLASS}
             />
           </Field>
 
-          <Field id="search-destination" label="Destino">
+          <Field id="search-destination" label={t("destinationLabel")}>
             <input
               id="search-destination"
               type="text"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              placeholder="Ej. Madrid"
+              placeholder={t("destinationPlaceholder")}
               className={INPUT_CLASS}
             />
           </Field>
 
-          <Field id="search-transport" label="Transporte">
+          <Field id="search-transport" label={t("transportLabel")}>
             <select
               id="search-transport"
               value={transportType}
               onChange={(e) => setTransportType(e.target.value)}
               className={INPUT_CLASS}
             >
-              <option value="">Tren y Bus</option>
-              <option value="train">Tren</option>
-              <option value="bus">Bus</option>
+              <option value="">{t("allTransport")}</option>
+              <option value="train">{t("trainOnly")}</option>
+              <option value="bus">{t("busOnly")}</option>
             </select>
           </Field>
         </div>
@@ -70,7 +70,7 @@ export function SearchForm({ onSearch, loading = false }) {
             loading={loading}
             className="w-full sm:w-auto"
           >
-            Buscar billetes
+            {t("searchTicketsButton")}
           </Button>
         </div>
       </form>

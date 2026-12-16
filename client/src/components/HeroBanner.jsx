@@ -7,7 +7,12 @@ import { Icon } from "./ui/Icon";
 const BUS_HERO_IMAGE =
   "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=80";
 
-export function HeroBanner({ onExploreTrips }) {
+export function HeroBanner({
+  onExploreTrips,
+  title = "Viaja en autobús y tren con billetes claros y sin esperas",
+  description = "Compara rutas, horarios y plazas disponibles en un solo lugar, completa tu reserva en minutos y descarga o imprime tu billete al instante.",
+  ctaLabel = "Buscar trayectos",
+}) {
   return (
     <section
       aria-label="Presentación de la aplicación"
@@ -21,14 +26,10 @@ export function HeroBanner({ onExploreTrips }) {
             </div>
 
             <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl lg:text-3xl">
-              Viaja en autobús y tren con billetes claros y sin esperas
+              {title}
             </h2>
 
-            <p className="text-sm  text-green-500 sm:text-base">
-              Compara rutas, horarios y plazas disponibles en un solo lugar,
-              completa tu reserva en minutos y descarga o imprime tu billete al
-              instante.
-            </p>
+            <p className="text-sm text-green-500 sm:text-base">{description}</p>
           </div>
 
           <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
@@ -39,7 +40,7 @@ export function HeroBanner({ onExploreTrips }) {
               onClick={onExploreTrips}
               className="w-full sm:w-auto"
             >
-              <span>Buscar trayectos</span>
+              <span>{ctaLabel}</span>
               <Icon name="arrow-right" className="h-4 w-4" />
             </Button>
           </div>
