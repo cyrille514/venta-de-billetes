@@ -1,9 +1,16 @@
+/* client/src/index.css */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  html,
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-slate-50 text-slate-900 antialiased overflow-x-hidden max-w-full;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
