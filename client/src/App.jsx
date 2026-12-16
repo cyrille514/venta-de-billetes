@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { PAYMENT_METHODS, useTicketApp } from "./hooks/useTicketApp";
 import { formatCents, formatItemPrice } from "./utils/formatters";
+import { HeroBanner } from "./components/HeroBanner";
 import { SearchForm } from "./components/SearchForm";
 import { TripCard } from "./components/TripCard";
 import { PaymentMethodSelector } from "./components/PaymentMethodSelector";
@@ -10,6 +12,8 @@ import { Icon } from "./components/ui/Icon";
 import { INPUT_CLASS } from "./components/ui/Field";
 
 export default function App() {
+  const searchSectionRef = useRef(null);
+
   const {
     trips,
     selectedTrip,
@@ -45,8 +49,16 @@ export default function App() {
     handlePrintTicket,
   } = useTicketApp();
 
+  const handleScrollToSearch = () => {
+    searchSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
+
   return (
     <div className="min-h-screen max-w-full overflow-x-hidden bg-slate-50 text-slate-900 antialiased">
+      {/* Cabecera SaaS */}
       <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 backdrop-blur-xs print:hidden">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div className="flex min-w-0 items-center justify-between gap-3">
@@ -126,6 +138,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        {/* Mensaje de error */}
         {error && (
           <div className="print:hidden">
             <AlertBanner
@@ -137,6 +150,7 @@ export default function App() {
           </div>
         )}
 
+        {/* KPIs del Dashboard */}
         {summary && (
           <section
             aria-label="Resumen operativo"
@@ -186,6 +200,7 @@ export default function App() {
           </section>
         )}
 
+        {/* Reservas recientes y reembolsos */}
         {token && bookings.length > 0 && (
           <div className="print:hidden">
             <Card
@@ -198,6 +213,7 @@ export default function App() {
               }
               bodyClassName="p-0"
             >
+              {/* Móvil (< 768px) */}
               <div className="divide-y divide-slate-200 md:hidden">
                 {bookings.map((b) => {
                   const isRefunded =
@@ -258,6 +274,7 @@ export default function App() {
                 })}
               </div>
 
+              {/* Tablet y Escritorio (>= 768px) */}
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full border-collapse text-left text-xs sm:text-sm">
                   <thead>
@@ -333,10 +350,19 @@ export default function App() {
           </div>
         )}
 
-        <div className="print:hidden">
+        {/* Página de presentación con imagen de autobuses */}
+        {!selectedTrip && !pendingBooking && !ticket && (
+          <div className="print:hidden">
+            <HeroBanner onExploreTrips={handleScrollToSearch} />
+          </div>
+        )}
+
+        {/* Buscador */}
+        <div ref={searchSectionRef} className="scroll-mt-24 print:hidden">
           <SearchForm key={searchResetKey} onSearch={loadTrips} />
         </div>
 
+        {/* Paso 1: Formulario pasajero + método de pago */}
         {selectedTrip && (
           <div className="print:hidden">
             <Card
@@ -398,6 +424,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Paso 2: Reserva creada y pago en línea */}
         {pendingBooking && (
           <div className="print:hidden">
             <Card
@@ -448,6 +475,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Paso 3: Billete confirmado + Impresión */}
         {ticket && (
           <Card
             title={`${ticket.trip?.origin} → ${ticket.trip?.destination}`}
@@ -503,6 +531,7 @@ export default function App() {
           </Card>
         )}
 
+        {/* Listado de trayectos */}
         <section
           aria-label="Trayectos disponibles"
           className="space-y-3.5 print:hidden"
