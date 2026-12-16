@@ -21,7 +21,7 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .filter(Boolean);
 
 const vercelPreviewRegex =
-  /^https:\/\/venta-de-billetes-wknd-[a-z0-9-]+-cyrille514\.vercel\.app$/;
+  /^https:\/\/venta-de-billetes-web-[a-z0-9-]+-cyrille514\.vercel\.app$/;
 
 app.use(
   cors({
