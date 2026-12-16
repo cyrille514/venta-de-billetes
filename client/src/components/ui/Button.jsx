@@ -2,7 +2,7 @@ const VARIANTS = {
   primary:
     "bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:ring-indigo-500",
   secondary:
-    "bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 focus-visible:ring-slate-400",
+    "bg-white text-slate-700 border border-gray-400 hover:bg-slate-50 focus-visible:ring-slate-400",
   dark: "bg-slate-900 text-white hover:bg-slate-800 focus-visible:ring-slate-700",
   success:
     "bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-500",

@@ -1,5 +1,5 @@
 export const INPUT_CLASS =
-  "h-10 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
+  "h-10 w-full min-w-0 rounded-xl border border-gray-400 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 
 export function Field({ id, label, error = "", className = "", children }) {
   return (

@@ -9,6 +9,26 @@
     @apply bg-slate-50 text-slate-900 antialiased overflow-x-hidden max-w-full;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  /* Bordures et séparateurs uniformisés en border-gray-400 (#9ca3af) */
+  [class*="border-slate-"],
+  [class*="border-gray-"],
+  [class*="border-zinc-"],
+  [class*="border-neutral-"],
+  [class*="border-indigo-"],
+  [class*="border-amber-"],
+  [class*="border-emerald-"],
+  [class*="border-red-"],
+  [class*="border-rose-"] {
+    border-color: #9ca3af !important;
+  }
+
+  [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]),
+  [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]),
+  [class*="divide-zinc-"] > :not([hidden]) ~ :not([hidden]),
+  [class*="divide-neutral-"] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #9ca3af !important;
+  }
 }
 
 .tabular-nums {
