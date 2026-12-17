@@ -2,8 +2,8 @@ import Button from "./ui/Button";
 import { Badge } from "./ui/Feedback";
 import { Icon } from "./ui/Icon";
 
-// Remplace ces URLs par des images locales dans client/public/images/
-// (ex: /images/travel-bus.jpg et /images/travel-train.jpg) pour un chargement instantané.
+// Remplace ces URLs par tes images locales dans client/public/images/
+// (ex: /images/travel-bus.jpg et /images/travel-train.jpg) si besoin.
 const BUS_IMAGE =
   "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=80";
 
@@ -21,8 +21,36 @@ export function HeroBanner({
       aria-label="Presentación de la aplicación"
       className="min-w-0 overflow-hidden rounded-2xl border border-gray-400 bg-white shadow-xs"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12">
-        <div className="flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-7 lg:col-span-5">
+      <div className="flex flex-col">
+        {/* Deux images horizontales côte à côte */}
+        <div className="grid grid-cols-1 gap-3 border-b border-gray-400 bg-slate-100 p-3 sm:grid-cols-2">
+          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-64 lg:h-72">
+            <img
+              src={BUS_IMAGE}
+              alt="Autobús moderno de larga distancia"
+              loading="lazy"
+              className="h-full w-full object-cover object-center"
+            />
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+              Bus
+            </figcaption>
+          </figure>
+
+          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-64 lg:h-72">
+            <img
+              src={TRAIN_IMAGE}
+              alt="Tren moderno en vía férrea"
+              loading="lazy"
+              className="h-full w-full object-cover object-center"
+            />
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+              Train
+            </figcaption>
+          </figure>
+        </div>
+
+        {/* Badge, titre, description et bouton juste en dessous */}
+        <div className="flex min-w-0 flex-col gap-4 p-5 sm:p-7">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="info">Tren y Autobús</Badge>
@@ -32,7 +60,9 @@ export function HeroBanner({
               {title}
             </h2>
 
-            <p className="text-sm text-green-500 sm:text-base">{description}</p>
+            <p className="max-w-3xl text-sm text-green-500 sm:text-base">
+              {description}
+            </p>
           </div>
 
           <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
@@ -47,33 +77,6 @@ export function HeroBanner({
               <Icon name="arrow-right" className="h-4 w-4" />
             </Button>
           </div>
-        </div>
-
-        {/* Deux images empilées verticalement dans un grand format */}
-        <div className="flex min-w-0 flex-col gap-2.5 bg-slate-100 p-2.5 lg:col-span-7 lg:border-l lg:border-gray-400">
-          <figure className="relative h-52 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-60 lg:h-64">
-            <img
-              src={BUS_IMAGE}
-              alt="Autobús moderno de larga distancia"
-              loading="lazy"
-              className="h-full w-full object-cover object-center"
-            />
-            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
-              Bus
-            </figcaption>
-          </figure>
-
-          <figure className="relative h-52 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-60 lg:h-64">
-            <img
-              src={TRAIN_IMAGE}
-              alt="Tren moderno en vía férrea"
-              loading="lazy"
-              className="h-full w-full object-cover object-center"
-            />
-            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
-              Train
-            </figcaption>
-          </figure>
         </div>
       </div>
     </section>
