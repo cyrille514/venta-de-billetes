@@ -1,0 +1,16 @@
+{
+  "name": "Venta_de_Billetes",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0"
+  }
+}

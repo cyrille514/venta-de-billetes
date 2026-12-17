@@ -9,6 +9,11 @@ function getStripeContext() {
 }
 
 async function handleCheckoutSessionCompleted(session) {
+  // Ne confirmer immédiatement que si Stripe indique le paiement comme réglé
+  if (session.payment_status && session.payment_status !== "paid") {
+    return;
+  }
+
   const bookingIdFromMeta = session.metadata?.bookingId
     ? Number(session.metadata.bookingId)
     : null;
@@ -41,15 +46,27 @@ async function handleCheckoutSessionCompleted(session) {
     return;
   }
 
-  await pool.query(
-    `UPDATE payments
-     SET status = 'succeeded',
-         provider_payment_id = COALESCE(?, provider_payment_id),
-         payment_method_type = COALESCE(?, payment_method_type),
-         paid_at = COALESCE(paid_at, NOW())
-     WHERE booking_id = ? OR provider_checkout_session_id = ?`,
-    [paymentIntentId, resolvedMethod, targetBookingId, session.id || null],
-  );
+  if (session.id) {
+    await pool.query(
+      `UPDATE payments
+       SET status = 'succeeded',
+           provider_payment_id = COALESCE(?, provider_payment_id),
+           payment_method_type = COALESCE(?, payment_method_type),
+           paid_at = COALESCE(paid_at, NOW())
+       WHERE provider_checkout_session_id = ?`,
+      [paymentIntentId, resolvedMethod, session.id],
+    );
+  } else {
+    await pool.query(
+      `UPDATE payments
+       SET status = 'succeeded',
+           provider_payment_id = COALESCE(?, provider_payment_id),
+           payment_method_type = COALESCE(?, payment_method_type),
+           paid_at = COALESCE(paid_at, NOW())
+       WHERE booking_id = ?`,
+      [paymentIntentId, resolvedMethod, targetBookingId],
+    );
+  }
 
   await pool.query(
     `UPDATE bookings
@@ -181,6 +198,7 @@ export async function handleStripeWebhook(req, res) {
   try {
     switch (event.type) {
       case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded":
         await handleCheckoutSessionCompleted(event.data.object);
         break;
       case "charge.refunded":

@@ -1,6 +1,8 @@
 // server/src/app.js
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import dotenv from "dotenv";
 import authRoutes from "./routes/auth.routes.js";
 import tripsRoutes from "./routes/trips.routes.js";
@@ -15,6 +17,9 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 4000;
 
+app.disable("x-powered-by");
+app.use(helmet());
+
 const allowedOrigins = (
   process.env.CLIENT_URL ||
   "http://localhost:5173,https://venta-de-billetes-web.vercel.app"
@@ -23,8 +28,6 @@ const allowedOrigins = (
   .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
-// Autorise aussi bien venta-de-billetes-xxx-cyrille514.vercel.app
-// que venta-de-billetes-web-xxx-cyrille514.vercel.app
 const vercelPreviewRegex =
   /^https:\/\/venta-de-billetes-(?:web-)?[a-z0-9-]+-cyrille514\.vercel\.app$/;
 
@@ -35,7 +38,7 @@ app.use(
         return callback(null, true);
       }
 
-      const normalizedOrigin = origin.replace(/\/$/, "");
+      const normalizedOrigin = origin.trim().replace(/\/$/, "");
 
       if (
         allowedOrigins.includes(normalizedOrigin) ||
@@ -45,27 +48,37 @@ app.use(
       }
 
       console.warn("CORS bloqueado para origen:", origin);
-      return callback(new Error("Origen no permitido por CORS"));
+      const corsError = new Error("Origen no permitido por CORS");
+      corsError.statusCode = 403;
+      return callback(corsError);
     },
     credentials: true,
   }),
 );
 
-// Doit rester AVANT app.use(express.json()) pour conserver le Buffer brut
+// Doit rester AVANT express.json() pour conserver le Buffer brut
 app.post(
   "/api/webhooks/stripe",
   express.raw({ type: "application/json" }),
   handleStripeWebhook,
 );
 
-app.use(express.json());
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Demasiadas peticiones, inténtalo más tarde" },
+});
+
+app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
-app.use("/api/auth", authRoutes);
+app.use("/api/auth", sensitiveLimiter, authRoutes);
 app.use("/api/trips", tripsRoutes);
 app.use("/api/bookings", bookingsRoutes);
 app.use("/api/dashboard", dashboardRoutes);
-app.use("/api/payments", paymentsRoutes);
+app.use("/api/payments", sensitiveLimiter, paymentsRoutes);
 app.use(errorHandler);
 
 if (!process.env.VERCEL) {

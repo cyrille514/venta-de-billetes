@@ -3,6 +3,27 @@ import { pool } from "../config/db.js";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
+const isProduction = process.env.NODE_ENV === "production";
+const ALLOWED_PAYMENT_METHODS = new Set([
+  "card",
+  "link",
+  "klarna",
+  "amazon_pay",
+]);
+
+function parsePositiveInt(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function getSafeErrorMessage(err, fallbackMessage) {
+  if (!isProduction) {
+    return (
+      err?.raw?.message || err?.sqlMessage || err?.message || fallbackMessage
+    );
+  }
+  return fallbackMessage;
+}
 
 function resolveClientUrl(req) {
   const allowedClientUrls = (process.env.CLIENT_URL || "http://localhost:5173")
@@ -29,6 +50,7 @@ async function fetchBookingWithTrip(bookingId) {
   const [rows] = await pool.query(
     `SELECT
        b.id AS booking_id,
+       b.user_id,
        b.trip_id,
        b.locator_code,
        b.passenger_name,
@@ -53,25 +75,75 @@ async function fetchBookingWithTrip(bookingId) {
   return rows[0] || null;
 }
 
+function canAccessBooking(req, row) {
+  if (!req.user) {
+    return true; // À activer dès que auth.middleware est branché sur la route : return false
+  }
+  const role = req.user.role;
+  if (role === "admin" || role === "staff") {
+    return true;
+  }
+  if (row.user_id != null && req.user.id != null) {
+    return Number(row.user_id) === Number(req.user.id);
+  }
+  return true;
+}
+
 export async function createCheckoutSession(req, res) {
   try {
-    const { bookingId, paymentMethod = "card" } = req.body;
-    const numericBookingId = Number(bookingId);
+    const { bookingId, paymentMethod = "card" } = req.body || {};
+    const numericBookingId = parsePositiveInt(bookingId);
 
     if (!numericBookingId) {
-      return res.status(400).json({ error: "bookingId es obligatorio" });
+      return res.status(400).json({ error: "bookingId invalide" });
     }
+
+    const safePaymentMethod = ALLOWED_PAYMENT_METHODS.has(paymentMethod)
+      ? paymentMethod
+      : "card";
 
     const row = await fetchBookingWithTrip(numericBookingId);
     if (!row) {
       return res.status(404).json({ error: "Reserva no encontrada" });
     }
 
-    const clientUrl = resolveClientUrl(req);
+    if (!canAccessBooking(req, row)) {
+      return res.status(403).json({ error: "Acceso denegado a esta reserva" });
+    }
+
+    if (row.booking_status === "confirmed") {
+      return res.status(409).json({ error: "La reserva ya está confirmada" });
+    }
+
+    if (
+      row.booking_status === "refunded" ||
+      row.booking_status === "cancelled"
+    ) {
+      return res
+        .status(400)
+        .json({
+          error: "No se puede pagar una reserva cancelada o reembolsada",
+        });
+    }
+
     const amountCents = Number(row.total_amount_cents);
+    if (!Number.isInteger(amountCents) || amountCents <= 0) {
+      return res.status(400).json({ error: "Importe de reserva inválido" });
+    }
+
     const currency = (row.currency || "EUR").toUpperCase();
+    const clientUrl = resolveClientUrl(req);
 
     if (!stripe) {
+      const allowSimulation =
+        !isProduction && process.env.ALLOW_LOCAL_PAYMENT_SIMULATION === "true";
+
+      if (!allowSimulation) {
+        return res
+          .status(500)
+          .json({ error: "Pasarela de pago no configurada en el servidor" });
+      }
+
       const localPaymentId = `local_${row.booking_id}_${Date.now()}`;
 
       await pool.query(
@@ -86,7 +158,13 @@ export async function createCheckoutSession(req, res) {
            status,
            paid_at
          ) VALUES (?, 'local_test', ?, NULL, ?, ?, ?, 'succeeded', NOW())`,
-        [row.booking_id, localPaymentId, paymentMethod, amountCents, currency],
+        [
+          row.booking_id,
+          localPaymentId,
+          safePaymentMethod,
+          amountCents,
+          currency,
+        ],
       );
 
       await pool.query(
@@ -105,7 +183,7 @@ export async function createCheckoutSession(req, res) {
             total_amount_cents: amountCents,
             currency,
             status: "confirmed",
-            payment_method: paymentMethod,
+            payment_method: safePaymentMethod,
           },
           trip: {
             id: row.trip_id,
@@ -141,7 +219,7 @@ export async function createCheckoutSession(req, res) {
       metadata: {
         bookingId: String(row.booking_id),
         locatorCode: row.locator_code,
-        selectedMethod: paymentMethod,
+        selectedMethod: safePaymentMethod,
       },
       success_url: `${clientUrl}/?payment=success&bookingId=${row.booking_id}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${clientUrl}/?payment=cancelled&bookingId=${row.booking_id}`,
@@ -162,7 +240,7 @@ export async function createCheckoutSession(req, res) {
         row.booking_id,
         session.id,
         session.id,
-        paymentMethod,
+        safePaymentMethod,
         amountCents,
         currency,
       ],
@@ -172,11 +250,7 @@ export async function createCheckoutSession(req, res) {
   } catch (err) {
     console.error("Error en createCheckoutSession:", err);
     return res.status(500).json({
-      error:
-        err?.raw?.message ||
-        err?.sqlMessage ||
-        err?.message ||
-        "Error al iniciar el pago en línea",
+      error: getSafeErrorMessage(err, "Error al iniciar el pago en línea"),
     });
   }
 }
@@ -184,17 +258,28 @@ export async function createCheckoutSession(req, res) {
 export async function verifyPaymentSession(req, res) {
   try {
     const { session_id: sessionId, bookingId } = req.query;
+    const numericBookingId = bookingId ? parsePositiveInt(bookingId) : null;
+    const validSessionId =
+      typeof sessionId === "string" && sessionId.trim().length > 0
+        ? sessionId.trim()
+        : null;
 
-    if (!bookingId && !sessionId) {
-      return res.status(400).json({ error: "Falta session_id o bookingId" });
+    if (!numericBookingId && !validSessionId) {
+      return res
+        .status(400)
+        .json({ error: "Falta session_id o bookingId válido" });
     }
 
-    let targetBookingId = bookingId ? Number(bookingId) : null;
-    let paymentIntentOrSessionId = sessionId || null;
+    if (stripe && !validSessionId) {
+      return res.status(400).json({ error: "Falta session_id de Stripe" });
+    }
+
+    let targetBookingId = numericBookingId;
+    let paymentIntentOrSessionId = validSessionId;
     let resolvedMethod = null;
 
-    if (stripe && sessionId) {
-      const session = await stripe.checkout.sessions.retrieve(sessionId, {
+    if (stripe && validSessionId) {
+      const session = await stripe.checkout.sessions.retrieve(validSessionId, {
         expand: ["payment_intent.payment_method"],
       });
 
@@ -204,9 +289,16 @@ export async function verifyPaymentSession(req, res) {
           .json({ paid: false, error: "El pago aún no está completado" });
       }
 
-      const metaBookingId = session.metadata?.bookingId
-        ? Number(session.metadata.bookingId)
-        : null;
+      const metaBookingId = parsePositiveInt(session.metadata?.bookingId);
+      if (
+        targetBookingId &&
+        metaBookingId &&
+        targetBookingId !== metaBookingId
+      ) {
+        return res
+          .status(400)
+          .json({ error: "La sesión no corresponde a la reserva indicada" });
+      }
       targetBookingId = metaBookingId || targetBookingId;
 
       paymentIntentOrSessionId =
@@ -227,7 +319,7 @@ export async function verifyPaymentSession(req, res) {
         .json({ error: "No se pudo identificar la reserva" });
     }
 
-    if (sessionId) {
+    if (validSessionId) {
       await pool.query(
         `UPDATE payments
          SET status = 'succeeded',
@@ -235,18 +327,24 @@ export async function verifyPaymentSession(req, res) {
              payment_method_type = COALESCE(?, payment_method_type),
              paid_at = COALESCE(paid_at, NOW())
          WHERE provider_checkout_session_id = ?`,
-        [paymentIntentOrSessionId, resolvedMethod, sessionId],
+        [paymentIntentOrSessionId, resolvedMethod, validSessionId],
       );
     }
 
     await pool.query(
-      `UPDATE bookings SET status = 'confirmed', updated_at = NOW() WHERE id = ?`,
+      `UPDATE bookings
+       SET status = 'confirmed', updated_at = NOW()
+       WHERE id = ? AND status <> 'refunded'`,
       [targetBookingId],
     );
 
     const row = await fetchBookingWithTrip(targetBookingId);
     if (!row) {
       return res.status(404).json({ error: "Reserva no encontrada" });
+    }
+
+    if (!canAccessBooking(req, row)) {
+      return res.status(403).json({ error: "Acceso denegado a esta reserva" });
     }
 
     return res.json({
@@ -277,19 +375,15 @@ export async function verifyPaymentSession(req, res) {
   } catch (err) {
     console.error("Error en verifyPaymentSession:", err);
     return res.status(500).json({
-      error:
-        err?.raw?.message ||
-        err?.sqlMessage ||
-        err?.message ||
-        "Error al verificar el pago",
+      error: getSafeErrorMessage(err, "Error al verificar el pago"),
     });
   }
 }
 
 export async function refundPayment(req, res) {
-  const numericBookingId = Number(req.params.bookingId);
+  const numericBookingId = parsePositiveInt(req.params.bookingId);
   if (!numericBookingId) {
-    return res.status(400).json({ error: "bookingId es obligatorio" });
+    return res.status(400).json({ error: "bookingId inválido" });
   }
 
   const connection = await pool.getConnection();
@@ -302,6 +396,7 @@ export async function refundPayment(req, res) {
     const [rows] = await connection.query(
       `SELECT
          b.id AS booking_id,
+         b.user_id,
          b.trip_id,
          b.seats_count,
          b.status AS booking_status,
@@ -322,6 +417,14 @@ export async function refundPayment(req, res) {
       await connection.rollback();
       inTransaction = false;
       return res.status(404).json({ error: "Pago o reserva no encontrados" });
+    }
+
+    if (!canAccessBooking(req, record)) {
+      await connection.rollback();
+      inTransaction = false;
+      return res
+        .status(403)
+        .json({ error: "Acceso denegado para reembolsar esta reserva" });
     }
 
     if (
@@ -374,9 +477,11 @@ export async function refundPayment(req, res) {
       [record.booking_id],
     );
 
-    // Ré-incrémente les places disponibles si la colonne existe dans trips
     if (!alreadyRefundedOnStripe && record.trip_id) {
-      const seatsToRestore = Number(record.seats_count) || 1;
+      const seatsToRestore = Math.max(
+        1,
+        parsePositiveInt(record.seats_count) || 1,
+      );
       for (const colName of ["available_seats", "seats_available"]) {
         try {
           await connection.query(
@@ -410,11 +515,7 @@ export async function refundPayment(req, res) {
     }
     console.error("Error en refundPayment:", err);
     return res.status(500).json({
-      error:
-        err?.raw?.message ||
-        err?.sqlMessage ||
-        err?.message ||
-        "Error al procesar el reembolso",
+      error: getSafeErrorMessage(err, "Error al procesar el reembolso"),
       code: err?.code || "REFUND_ERROR",
     });
   } finally {
