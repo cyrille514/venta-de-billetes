@@ -19,31 +19,31 @@ export function HeroBanner({
   return (
     <section
       aria-label="Presentación de la aplicación"
-      className="min-w-0 overflow-hidden rounded-2xl border border-gray-400 bg-white shadow-xs"
+      className="min-w-0 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-sm"
     >
       <div className="flex flex-col">
         {/* Deux images horizontales côte à côte */}
-        <div className="grid grid-cols-1 gap-3 border-b border-gray-400 bg-slate-100 p-3 sm:grid-cols-2">
-          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-64 lg:h-72">
+        <div className="grid grid-cols-1 gap-3 border-b border-slate-700 bg-slate-950/70 p-3 sm:grid-cols-2">
+          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-800 sm:h-64 lg:h-72">
             <img
               src={BUS_IMAGE}
               alt="Autobús moderno de larga distancia"
               loading="lazy"
               className="h-full w-full object-cover object-center"
             />
-            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-slate-600 bg-slate-900/90 px-2.5 py-1 text-xs font-semibold text-slate-100">
               Bus
             </figcaption>
           </figure>
 
-          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-gray-400 bg-slate-200 sm:h-64 lg:h-72">
+          <figure className="relative h-56 min-w-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-800 sm:h-64 lg:h-72">
             <img
               src={TRAIN_IMAGE}
               alt="Tren moderno en vía férrea"
               loading="lazy"
               className="h-full w-full object-cover object-center"
             />
-            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-gray-400 bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900">
+            <figcaption className="absolute bottom-2.5 left-2.5 rounded-lg border border-slate-600 bg-slate-900/90 px-2.5 py-1 text-xs font-semibold text-slate-100">
               Train
             </figcaption>
           </figure>
@@ -56,11 +56,11 @@ export function HeroBanner({
               <Badge tone="info">Tren y Autobús</Badge>
             </div>
 
-            <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl lg:text-3xl">
+            <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
               {title}
             </h2>
 
-            <p className="max-w-3xl text-sm text-green-500 sm:text-base">
+            <p className="max-w-3xl text-sm text-emerald-400 sm:text-base">
               {description}
             </p>
           </div>
