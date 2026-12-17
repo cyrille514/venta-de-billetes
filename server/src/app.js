@@ -15,13 +15,18 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+const allowedOrigins = (
+  process.env.CLIENT_URL ||
+  "http://localhost:5173,https://venta-de-billetes-web.vercel.app"
+)
   .split(",")
   .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
+// Autorise aussi bien venta-de-billetes-xxx-cyrille514.vercel.app
+// que venta-de-billetes-web-xxx-cyrille514.vercel.app
 const vercelPreviewRegex =
-  /^https:\/\/venta-de-billetes-web-[a-z0-9-]+-cyrille514\.vercel\.app$/;
+  /^https:\/\/venta-de-billetes-(?:web-)?[a-z0-9-]+-cyrille514\.vercel\.app$/;
 
 app.use(
   cors({
@@ -42,6 +47,7 @@ app.use(
       console.warn("CORS bloqueado para origen:", origin);
       return callback(new Error("Origen no permitido por CORS"));
     },
+    credentials: true,
   }),
 );
 
