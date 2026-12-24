@@ -203,7 +203,7 @@ export function useTicketApp() {
 
   const handleBooking = async (e) => {
     e.preventDefault();
-    if (!selectedTrip) return;
+    if (!selectedTrip || creatingBooking) return;
     setCreatingBooking(true);
 
     try {
@@ -218,13 +218,24 @@ export function useTicketApp() {
       const createdBooking = result.booking || result;
       const tripData = result.trip || selectedTrip;
 
-      setPendingBooking({
-        booking: createdBooking,
-        trip: tripData,
-        passengerName,
-        passengerEmail,
-        paymentMethod,
-      });
+      if (createdBooking.status === "confirmed") {
+        setTicket({
+          booking: createdBooking,
+          trip: tripData,
+          passengerName,
+          passengerEmail,
+        });
+        setPendingBooking(null);
+      } else {
+        setPendingBooking({
+          booking: createdBooking,
+          trip: tripData,
+          passengerName,
+          passengerEmail,
+          paymentMethod,
+        });
+      }
+
       setSelectedTrip(null);
       await loadTrips();
       if (token) {
@@ -238,7 +249,19 @@ export function useTicketApp() {
   };
 
   const handleOnlinePayment = async () => {
-    if (!pendingBooking) return;
+    if (!pendingBooking || paying) return;
+
+    if (pendingBooking.booking?.status === "confirmed") {
+      setTicket({
+        booking: pendingBooking.booking,
+        trip: pendingBooking.trip,
+        passengerName: pendingBooking.passengerName,
+        passengerEmail: pendingBooking.passengerEmail,
+      });
+      setPendingBooking(null);
+      return;
+    }
+
     setPaying(true);
     setError("");
 
@@ -273,6 +296,23 @@ export function useTicketApp() {
         await refreshOperatorData(token);
       }
     } catch (err) {
+      if (err?.status === 409) {
+        setTicket({
+          booking: {
+            ...pendingBooking.booking,
+            status: "confirmed",
+            payment_method: paymentMethod,
+          },
+          trip: pendingBooking.trip,
+          passengerName: pendingBooking.passengerName,
+          passengerEmail: pendingBooking.passengerEmail,
+        });
+        setPendingBooking(null);
+        if (token) {
+          await refreshOperatorData(token);
+        }
+        return;
+      }
       setError(err.message);
     } finally {
       setPaying(false);

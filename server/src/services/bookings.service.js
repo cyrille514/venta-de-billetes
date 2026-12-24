@@ -68,12 +68,17 @@ export async function createAtomicBooking({
       [tripId],
     );
     const trip = tripRows[0];
+
+    if (!trip) {
+      throw new AppError("Trayecto no encontrado", 404, "TRIP_NOT_FOUND");
+    }
+
     const locatorCode = crypto.randomBytes(4).toString("hex").toUpperCase();
     const totalAmountCents = Number(trip.price_cents) * qty;
 
     const [bookingInsert] = await conn.execute(
       `INSERT INTO bookings (user_id, trip_id, locator_code, passenger_name, passenger_email, seats_count, total_amount_cents, currency, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'EUR', 'confirmed')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'EUR', 'pending')`,
       [
         userId,
         tripId,
@@ -95,7 +100,7 @@ export async function createAtomicBooking({
         passenger_email: passengerEmail,
         seats_count: qty,
         total_amount_cents: totalAmountCents,
-        status: "confirmed",
+        status: "pending",
       },
       trip,
     };

@@ -8,6 +8,29 @@ async function parseJsonSafe(res) {
   return res.json().catch(() => ({}));
 }
 
+function buildAuthHeaders(token, extraHeaders = {}) {
+  const headers = { ...extraHeaders };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function requestJson(path, options = {}, fallbackError) {
+  const res = await fetch(`${API_URL}${path}`, options);
+  const data = await parseJsonSafe(res);
+
+  if (!res.ok) {
+    const err = new Error(data.error || fallbackError);
+    err.status = res.status;
+    err.code = data.code;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
+}
+
 export async function fetchTrips(filters = {}) {
   const cleanParams = {};
 
@@ -25,89 +48,85 @@ export async function fetchTrips(filters = {}) {
 
   const params = new URLSearchParams(cleanParams);
   const queryString = params.toString();
-  const url = queryString
-    ? `${API_URL}/trips?${queryString}`
-    : `${API_URL}/trips`;
+  const path = queryString ? `/trips?${queryString}` : "/trips";
 
-  const res = await fetch(url);
-  const data = await parseJsonSafe(res);
-  if (!res.ok) throw new Error(data.error || "Error al buscar trayectos");
-  return data;
+  return requestJson(path, {}, "Error al buscar trayectos");
 }
 
-export async function bookTrip(payload) {
-  const res = await fetch(`${API_URL}/bookings`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) throw new Error(data.error || "Error al crear la reserva");
-  return data;
+export async function bookTrip(payload, token = null) {
+  return requestJson(
+    "/bookings",
+    {
+      method: "POST",
+      headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+    },
+    "Error al crear la reserva",
+  );
 }
 
-export async function createCheckoutSession(payload) {
-  const res = await fetch(`${API_URL}/payments/create-checkout-session`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) {
-    throw new Error(data.error || "Error al iniciar el pago en línea");
-  }
-  return data;
+export async function createCheckoutSession(payload, token = null) {
+  return requestJson(
+    "/payments/create-checkout-session",
+    {
+      method: "POST",
+      headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+    },
+    "Error al iniciar el pago en línea",
+  );
 }
 
-export async function verifyPaymentSession(queryString) {
-  const res = await fetch(`${API_URL}/payments/verify-session?${queryString}`);
-  const data = await parseJsonSafe(res);
-  if (!res.ok) throw new Error(data.error || "Error al verificar el pago");
-  return data;
+export async function verifyPaymentSession(queryString, token = null) {
+  const normalizedQuery = String(queryString || "").replace(/^\?/, "");
+  return requestJson(
+    `/payments/verify-session?${normalizedQuery}`,
+    {
+      headers: buildAuthHeaders(token),
+    },
+    "Error al verificar el pago",
+  );
 }
 
 export async function loginRequest(credentials) {
-  const res = await fetch(`${API_URL}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credentials),
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) throw new Error(data.error || "Error al iniciar sesión");
-  return data;
+  return requestJson(
+    "/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(credentials),
+    },
+    "Error al iniciar sesión",
+  );
 }
 
 export async function fetchDashboardSummary(token, days = 30) {
-  const res = await fetch(`${API_URL}/dashboard/summary?days=${days}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) throw new Error(data.error || "Error al cargar estadísticas");
-  return data;
+  return requestJson(
+    `/dashboard/summary?days=${encodeURIComponent(days)}`,
+    {
+      headers: buildAuthHeaders(token),
+    },
+    "Error al cargar estadísticas",
+  );
 }
 
 export async function fetchBookingsList(token) {
-  const res = await fetch(`${API_URL}/bookings`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) {
-    throw new Error(data.error || "Error al cargar las reservas");
-  }
-  return data;
+  return requestJson(
+    "/bookings",
+    {
+      headers: buildAuthHeaders(token),
+    },
+    "Error al cargar las reservas",
+  );
 }
 
 export async function refundBookingRequest(bookingId, token) {
-  const res = await fetch(`${API_URL}/payments/${bookingId}/refund`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+  return requestJson(
+    `/payments/${encodeURIComponent(bookingId)}/refund`,
+    {
+      method: "POST",
+      headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
     },
-  });
-  const data = await parseJsonSafe(res);
-  if (!res.ok) {
-    throw new Error(data.error || "Error al reembolsar el billete");
-  }
-  return data;
+    "Error al reembolsar el billete",
+  );
 }
