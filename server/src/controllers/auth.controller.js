@@ -7,7 +7,16 @@ import {
 
 export const register = async (req, res, next) => {
   try {
-    res.status(201).json(await registerUser(req.body));
+    const { fullName, email, password } = req.body;
+    const normalizedEmail = String(email || "")
+      .trim()
+      .toLowerCase();
+    const result = await registerUser({
+      fullName: String(fullName || "").trim(),
+      email: normalizedEmail,
+      password,
+    });
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }
@@ -15,7 +24,12 @@ export const register = async (req, res, next) => {
 
 export const login = async (req, res, next) => {
   try {
-    res.status(200).json(await loginUser(req.body));
+    const { email, password } = req.body;
+    const normalizedEmail = String(email || "")
+      .trim()
+      .toLowerCase();
+    const result = await loginUser({ email: normalizedEmail, password });
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
@@ -23,7 +37,11 @@ export const login = async (req, res, next) => {
 
 export const me = async (req, res, next) => {
   try {
-    res.status(200).json({ user: await getUserById(req.user.id) });
+    const user = await getUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: "Usuario no encontrado" });
+    }
+    res.status(200).json({ user });
   } catch (err) {
     next(err);
   }
