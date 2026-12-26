@@ -125,7 +125,7 @@ export async function refundBookingRequest(bookingId, token) {
     `/payments/${encodeURIComponent(bookingId)}/refund`,
     {
       method: "POST",
-      headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
+      headers: buildAuthHeaders(token),
     },
     "Error al reembolsar el billete",
   );

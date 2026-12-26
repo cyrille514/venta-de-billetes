@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchTrips,
   bookTrip,
@@ -67,6 +67,15 @@ export function useTicketApp() {
   const [bookings, setBookings] = useState([]);
   const [refundingId, setRefundingId] = useState(null);
 
+  const handledPaymentRef = useRef(false);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem("token");
+    setToken("");
+    setSummary(null);
+    setBookings([]);
+  }, []);
+
   const loadTrips = useCallback(async (filters = {}) => {
     try {
       setError("");
@@ -78,32 +87,46 @@ export function useTicketApp() {
     }
   }, []);
 
-  const loadBookings = useCallback(async (authToken) => {
-    if (!authToken) {
-      setBookings([]);
-      return;
-    }
-    try {
-      const data = await fetchBookingsList(authToken);
-      setBookings(data.bookings || []);
-    } catch (err) {
-      setBookings([]);
-      setError(err.message);
-    }
-  }, []);
+  const loadBookings = useCallback(
+    async (authToken) => {
+      if (!authToken) {
+        setBookings([]);
+        return;
+      }
+      try {
+        const data = await fetchBookingsList(authToken);
+        setBookings(data.bookings || []);
+      } catch (err) {
+        setBookings([]);
+        if (err?.status === 401) {
+          handleLogout();
+          setError("La sesión ha caducado. Vuelve a iniciar sesión.");
+          return;
+        }
+        setError(err.message);
+      }
+    },
+    [handleLogout],
+  );
 
-  const loadSummary = useCallback(async (authToken) => {
-    if (!authToken) {
-      setSummary(null);
-      return;
-    }
-    try {
-      const data = await fetchDashboardSummary(authToken, 30);
-      setSummary(data);
-    } catch {
-      setSummary(null);
-    }
-  }, []);
+  const loadSummary = useCallback(
+    async (authToken) => {
+      if (!authToken) {
+        setSummary(null);
+        return;
+      }
+      try {
+        const data = await fetchDashboardSummary(authToken, 30);
+        setSummary(data);
+      } catch (err) {
+        setSummary(null);
+        if (err?.status === 401) {
+          handleLogout();
+        }
+      }
+    },
+    [handleLogout],
+  );
 
   const refreshOperatorData = useCallback(
     async (authToken) => {
@@ -124,12 +147,15 @@ export function useTicketApp() {
   }, [token, loadTrips, refreshOperatorData]);
 
   useEffect(() => {
+    if (handledPaymentRef.current) return;
+
     const params = new URLSearchParams(window.location.search);
     const paymentStatus = params.get("payment");
     const sessionId = params.get("session_id");
     const bookingId = params.get("bookingId");
 
     if (paymentStatus === "success" && (sessionId || bookingId)) {
+      handledPaymentRef.current = true;
       (async () => {
         try {
           const query = sessionId
@@ -150,6 +176,7 @@ export function useTicketApp() {
         }
       })();
     } else if (paymentStatus === "cancelled") {
+      handledPaymentRef.current = true;
       setError("El pago en línea fue cancelado. Puedes intentarlo de nuevo.");
       window.history.replaceState({}, "", window.location.pathname);
     }
@@ -172,6 +199,7 @@ export function useTicketApp() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (loggingIn) return;
     setLoggingIn(true);
     try {
       setError("");
@@ -185,13 +213,6 @@ export function useTicketApp() {
     } finally {
       setLoggingIn(false);
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    setToken("");
-    setSummary(null);
-    setBookings([]);
   };
 
   const handleSelectTrip = (trip) => {
@@ -210,8 +231,8 @@ export function useTicketApp() {
       setError("");
       const result = await bookTrip({
         tripId: selectedTrip.id,
-        passengerName,
-        passengerEmail,
+        passengerName: passengerName.trim(),
+        passengerEmail: passengerEmail.trim(),
         seatsCount: 1,
       });
 
@@ -320,7 +341,7 @@ export function useTicketApp() {
   };
 
   const handleRefund = async (bookingId) => {
-    if (!token || !bookingId) return;
+    if (!token || !bookingId || refundingId) return;
     setRefundingId(bookingId);
     setError("");
 
@@ -328,6 +349,14 @@ export function useTicketApp() {
       await refundBookingRequest(bookingId, token);
       await Promise.all([refreshOperatorData(token), loadTrips()]);
     } catch (err) {
+      if (err?.status === 401) {
+        handleLogout();
+        setError("La sesión ha caducado. Vuelve a iniciar sesión.");
+        return;
+      }
+      if (err?.status === 409) {
+        await Promise.all([refreshOperatorData(token), loadTrips()]);
+      }
       setError(err.message);
     } finally {
       setRefundingId(null);
