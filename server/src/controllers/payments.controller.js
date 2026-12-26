@@ -77,16 +77,17 @@ async function fetchBookingWithTrip(bookingId) {
 
 function canAccessBooking(req, row) {
   if (!req.user) {
-    return true; // À activer dès que auth.middleware est branché sur la route : return false
+    return false;
   }
-  const role = req.user.role;
-  if (role === "admin" || role === "staff") {
+  const role = String(req.user.role || "").toLowerCase();
+  if (role === "admin" || role === "staff" || role === "operator") {
     return true;
   }
-  if (row.user_id != null && req.user.id != null) {
-    return Number(row.user_id) === Number(req.user.id);
-  }
-  return true;
+  return (
+    row.user_id != null &&
+    req.user.id != null &&
+    Number(row.user_id) === Number(req.user.id)
+  );
 }
 
 export async function createCheckoutSession(req, res) {
@@ -107,7 +108,7 @@ export async function createCheckoutSession(req, res) {
       return res.status(404).json({ error: "Reserva no encontrada" });
     }
 
-    if (!canAccessBooking(req, row)) {
+    if (row.user_id != null && !canAccessBooking(req, row)) {
       return res.status(403).json({ error: "Acceso denegado a esta reserva" });
     }
 
@@ -119,11 +120,9 @@ export async function createCheckoutSession(req, res) {
       row.booking_status === "refunded" ||
       row.booking_status === "cancelled"
     ) {
-      return res
-        .status(400)
-        .json({
-          error: "No se puede pagar una reserva cancelada o reembolsada",
-        });
+      return res.status(400).json({
+        error: "No se puede pagar una reserva cancelada o reembolsada",
+      });
     }
 
     const amountCents = Number(row.total_amount_cents);
@@ -343,7 +342,7 @@ export async function verifyPaymentSession(req, res) {
       return res.status(404).json({ error: "Reserva no encontrada" });
     }
 
-    if (!canAccessBooking(req, row)) {
+    if (row.user_id != null && !canAccessBooking(req, row)) {
       return res.status(403).json({ error: "Acceso denegado a esta reserva" });
     }
 
@@ -403,12 +402,14 @@ export async function refundPayment(req, res) {
          p.id AS payment_id,
          p.provider,
          p.provider_payment_id,
+         p.provider_checkout_session_id,
          p.status AS payment_status
        FROM bookings b
        INNER JOIN payments p ON p.booking_id = b.id
        WHERE b.id = ?
        ORDER BY p.id DESC
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [numericBookingId],
     );
 
@@ -445,24 +446,43 @@ export async function refundPayment(req, res) {
     }
 
     let alreadyRefundedOnStripe = false;
+    let paymentIntentId = record.provider_payment_id;
 
-    if (
-      stripe &&
-      record.provider === "stripe" &&
-      record.provider_payment_id?.startsWith("pi_")
-    ) {
-      try {
-        await stripe.refunds.create({
-          payment_intent: record.provider_payment_id,
-        });
-      } catch (stripeErr) {
-        const stripeMsg = stripeErr?.raw?.message || stripeErr?.message || "";
-        alreadyRefundedOnStripe =
-          stripeErr?.code === "charge_already_refunded" ||
-          /already been refunded/i.test(stripeMsg);
+    if (stripe && record.provider === "stripe") {
+      if (
+        !paymentIntentId?.startsWith("pi_") &&
+        record.provider_checkout_session_id
+      ) {
+        const session = await stripe.checkout.sessions.retrieve(
+          record.provider_checkout_session_id,
+        );
+        paymentIntentId =
+          typeof session.payment_intent === "string"
+            ? session.payment_intent
+            : session.payment_intent?.id || null;
 
-        if (!alreadyRefundedOnStripe) {
-          throw stripeErr;
+        if (paymentIntentId?.startsWith("pi_")) {
+          await connection.query(
+            `UPDATE payments SET provider_payment_id = ? WHERE id = ?`,
+            [paymentIntentId, record.payment_id],
+          );
+        }
+      }
+
+      if (paymentIntentId?.startsWith("pi_")) {
+        try {
+          await stripe.refunds.create({
+            payment_intent: paymentIntentId,
+          });
+        } catch (stripeErr) {
+          const stripeMsg = stripeErr?.raw?.message || stripeErr?.message || "";
+          alreadyRefundedOnStripe =
+            stripeErr?.code === "charge_already_refunded" ||
+            /already been refunded/i.test(stripeMsg);
+
+          if (!alreadyRefundedOnStripe) {
+            throw stripeErr;
+          }
         }
       }
     }
