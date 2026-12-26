@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { PAYMENT_METHODS, useTicketApp } from "./hooks/useTicketApp";
+import {
+  CHECKED_BAG_FEE_CENTS,
+  PAYMENT_METHODS,
+  estimateBookingTotalCents,
+  useTicketApp,
+} from "./hooks/useTicketApp";
 import { formatCents, formatItemPrice } from "./utils/formatters";
 import { getTranslation } from "./utils/translations";
 import { LanguageSelector } from "./components/LanguageSelector";
@@ -13,6 +18,25 @@ import Card from "./components/ui/Card";
 import { Badge, AlertBanner } from "./components/ui/Feedback";
 import { Icon } from "./components/ui/Icon";
 import { INPUT_CLASS } from "./components/ui/Field";
+
+function formatDateTime(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("es-ES", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatPassengerType(type) {
+  if (type === "minor") return "Menor";
+  if (type === "infant") return "Bebé";
+  return "Adulto";
+}
 
 export default function App() {
   const searchSectionRef = useRef(null);
@@ -29,10 +53,17 @@ export default function App() {
   const {
     trips,
     selectedTrip,
+    extraSegmentTripIds,
     passengerName,
     setPassengerName,
     passengerEmail,
     setPassengerEmail,
+    passengers,
+    setPassengers,
+    infantNeedsSeat,
+    setInfantNeedsSeat,
+    baggage,
+    setBaggage,
     paymentMethod,
     setPaymentMethod,
     pendingBooking,
@@ -55,6 +86,9 @@ export default function App() {
     handleLogin,
     handleLogout,
     handleSelectTrip,
+    handleAddExtraSegment,
+    handleChangeExtraSegment,
+    handleRemoveExtraSegment,
     handleBooking,
     handleOnlinePayment,
     handleRefund,
@@ -67,6 +101,39 @@ export default function App() {
       block: "start",
     });
   };
+
+  const extraTrips = (extraSegmentTripIds || [])
+    .map((id) => trips.find((tr) => Number(tr.id) === Number(id)))
+    .filter(Boolean);
+  const selectedTrips = selectedTrip ? [selectedTrip, ...extraTrips] : [];
+  const estimatedTotals = estimateBookingTotalCents({
+    selectedTrips,
+    passengers,
+    infantNeedsSeat,
+    baggage,
+  });
+
+  const ticketBooking = ticket?.booking || {};
+  const ticketTrip = ticket?.trip || {};
+  const ticketSegments = Array.isArray(ticket?.segments) ? ticket.segments : [];
+  const ticketSeats = Array.isArray(ticket?.seats) ? ticket.seats : [];
+  const ticketPassengers = ticketBooking.passengers || {
+    adults: ticketBooking.adults_count ?? ticketBooking.seats_count ?? 1,
+    minors: ticketBooking.minors_count ?? 0,
+    infants: ticketBooking.infants_count ?? 0,
+  };
+  const ticketBaggage = ticketBooking.baggage || {
+    cabin: ticketBooking.cabin_bags_count ?? 0,
+    checked: ticketBooking.checked_bags_count ?? 0,
+    fee_cents: ticketBooking.baggage_fee_cents ?? 0,
+  };
+  const ticketPassengerSummary = [
+    ticketPassengers.adults ? `${ticketPassengers.adults} adulto(s)` : null,
+    ticketPassengers.minors ? `${ticketPassengers.minors} menor(es)` : null,
+    ticketPassengers.infants ? `${ticketPassengers.infants} bebé(s)` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="flex min-h-screen max-w-full flex-col overflow-x-hidden bg-slate-50 text-slate-900 antialiased">
@@ -377,7 +444,7 @@ export default function App() {
           <SearchForm key={searchResetKey} onSearch={loadTrips} />
         </div>
 
-        {/* Paso 1: Formulario pasajero + método de pago */}
+        {/* Paso 1: Formulario pasajero + pasajeros + equipaje + multi-tramo + pago */}
         {selectedTrip && (
           <div className="print:hidden">
             <Card
@@ -386,8 +453,11 @@ export default function App() {
                 <>
                   {t("newBookingSubtitle")}{" "}
                   <strong className="text-slate-900 tabular-nums">
-                    {formatItemPrice(selectedTrip)}
-                  </strong>
+                    {formatCents(estimatedTotals.totalCents)}
+                  </strong>{" "}
+                  <span className="text-xs text-slate-500">
+                    (base {formatItemPrice(selectedTrip)})
+                  </span>
                 </>
               }
               badge={<Badge tone="info">{t("step1Badge")}</Badge>}
@@ -417,13 +487,187 @@ export default function App() {
                   />
                 </div>
 
+                {/* Pasajeros */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      Pasajeros y asignación automática de asientos
+                    </p>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      Total:{" "}
+                      {(passengers.adults || 0) +
+                        (passengers.minors || 0) +
+                        (passengers.infants || 0)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="text-xs font-medium text-slate-700">
+                      Adultos
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={passengers.adults}
+                        onChange={(e) =>
+                          setPassengers((prev) => ({
+                            ...prev,
+                            adults: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className={`mt-1 ${INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-slate-700">
+                      Menores (-25 %)
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={passengers.minors}
+                        onChange={(e) =>
+                          setPassengers((prev) => ({
+                            ...prev,
+                            minors: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className={`mt-1 ${INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-slate-700">
+                      Bebés
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={passengers.infants}
+                        onChange={(e) =>
+                          setPassengers((prev) => ({
+                            ...prev,
+                            infants: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className={`mt-1 ${INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                  </div>
+
+                  {(passengers.infants || 0) > 0 && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={infantNeedsSeat}
+                        onChange={(e) => setInfantNeedsSeat(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      Solicitar asiento propio para bebé (-50 %)
+                    </label>
+                  )}
+                </div>
+
+                {/* Equipaje */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Equipaje
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="text-xs font-medium text-slate-700">
+                      Equipaje de mano
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={baggage.cabin}
+                        onChange={(e) =>
+                          setBaggage((prev) => ({
+                            ...prev,
+                            cabin: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className={`mt-1 ${INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-slate-700">
+                      Maletas facturadas ({formatCents(CHECKED_BAG_FEE_CENTS)}
+                      /ud)
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={baggage.checked}
+                        onChange={(e) =>
+                          setBaggage((prev) => ({
+                            ...prev,
+                            checked: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className={`mt-1 ${INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Destinos adicionales */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      Destinos adicionales (multi-tramo)
+                    </p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleAddExtraSegment}
+                    >
+                      + Añadir destino
+                    </Button>
+                  </div>
+
+                  {extraSegmentTripIds.map((segmentId, idx) => (
+                    <div
+                      key={`seg-${idx}`}
+                      className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                    >
+                      <select
+                        value={segmentId}
+                        onChange={(e) =>
+                          handleChangeExtraSegment(idx, e.target.value)
+                        }
+                        className={`${INPUT_CLASS} flex-1`}
+                      >
+                        <option value="">
+                          Selecciona siguiente trayecto...
+                        </option>
+                        {trips.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.origin} → {tr.destination} (
+                            {formatItemPrice(tr)}, disp. {tr.available_seats})
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveExtraSegment(idx)}
+                      >
+                        Quitar
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+
                 <PaymentMethodSelector
                   methods={PAYMENT_METHODS}
                   value={paymentMethod}
                   onChange={setPaymentMethod}
                 />
 
-                <div className="flex justify-end border-t border-slate-100 pt-4">
+                <div className="flex flex-col justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
+                  <div className="text-xs text-slate-600 tabular-nums">
+                    Tramos: {formatCents(estimatedTotals.segmentsTotal)} ·
+                    Equipaje: {formatCents(estimatedTotals.baggageFeeCents)}
+                  </div>
                   <Button
                     type="submit"
                     variant="primary"
@@ -431,7 +675,8 @@ export default function App() {
                     loading={creatingBooking}
                     className="w-full sm:w-auto"
                   >
-                    {t("continueToPayment")} ({formatItemPrice(selectedTrip)})
+                    {t("continueToPayment")} (
+                    {formatCents(estimatedTotals.totalCents)})
                   </Button>
                 </div>
               </form>
@@ -443,7 +688,11 @@ export default function App() {
         {pendingBooking && (
           <div className="print:hidden">
             <Card
-              title={`${pendingBooking.trip?.origin} → ${pendingBooking.trip?.destination}`}
+              title={
+                pendingBooking.segments?.length > 1
+                  ? `${pendingBooking.segments[0].trip?.origin} → ${pendingBooking.segments[pendingBooking.segments.length - 1].trip?.destination} (${pendingBooking.segments.length} tramos)`
+                  : `${pendingBooking.trip?.origin} → ${pendingBooking.trip?.destination}`
+              }
               subtitle={`${t("passengerLabel")}: ${pendingBooking.passengerName} (${pendingBooking.passengerEmail})`}
               badge={
                 <>
@@ -460,6 +709,27 @@ export default function App() {
               }
             >
               <div className="space-y-5">
+                {pendingBooking.segments?.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                    {pendingBooking.segments.map((seg, idx) => (
+                      <div
+                        key={seg.id || idx}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span className="font-medium text-slate-800">
+                          Tramo {seg.order || idx + 1}: {seg.trip?.origin} →{" "}
+                          {seg.trip?.destination}
+                        </span>
+                        <span className="font-mono text-slate-600">
+                          {(seg.seats || [])
+                            .map((s) => s.seat_code)
+                            .join(", ") || `${seg.seats_count} plaza(s)`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <PaymentMethodSelector
                   methods={PAYMENT_METHODS}
                   value={paymentMethod}
@@ -493,12 +763,15 @@ export default function App() {
         {/* Paso 3: Billete confirmado + Impresión */}
         {ticket && (
           <Card
-            title={`${ticket.trip?.origin} → ${ticket.trip?.destination}`}
+            title={
+              ticketBooking.route_summary ||
+              `${ticketTrip.origin} → ${ticketTrip.destination}`
+            }
             subtitle={
               <>
                 {t("locator")}{" "}
                 <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                  {ticket.booking?.locator_code}
+                  {ticketBooking.locator_code}
                 </span>
               </>
             }
@@ -515,36 +788,131 @@ export default function App() {
             }
             className="print:border-slate-300 print:shadow-none"
           >
-            <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <dt className="text-xs text-slate-500">{t("operator")}</dt>
-                <dd className="mt-0.5 font-semibold text-slate-900">
-                  {ticket.trip?.operator_name || ticket.trip?.operator || "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">
-                  {t("passengerLabel")}
-                </dt>
-                <dd className="mt-0.5 font-semibold text-slate-900">
-                  {ticket.passengerName ||
-                    ticket.booking?.passenger_name ||
-                    "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">{t("paymentMethod")}</dt>
-                <dd className="mt-0.5 font-semibold uppercase text-slate-900">
-                  {ticket.booking?.payment_method || paymentMethod}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">{t("totalPaid")}</dt>
-                <dd className="mt-0.5 font-bold text-slate-900 tabular-nums">
-                  {formatItemPrice(ticket.booking || ticket.trip)}
-                </dd>
-              </div>
-            </dl>
+            <div className="space-y-4">
+              <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <dt className="text-xs text-slate-500">{t("operator")}</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    {ticketTrip.operator_name || ticketTrip.operator || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">
+                    {t("passengerLabel")}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold text-slate-900">
+                    {ticket.passengerName ||
+                      ticketBooking.passenger_name ||
+                      "—"}
+                  </dd>
+                  {ticket.passengerEmail && (
+                    <dd className="text-xs text-slate-500 break-all">
+                      {ticket.passengerEmail}
+                    </dd>
+                  )}
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">
+                    {t("paymentMethod")}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold uppercase text-slate-900">
+                    {ticketBooking.payment_method || paymentMethod}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">{t("totalPaid")}</dt>
+                  <dd className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                    {formatItemPrice(ticketBooking || ticketTrip)}
+                  </dd>
+                </div>
+              </dl>
+
+              <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-slate-500">Pasajeros</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">
+                    {ticketPassengerSummary ||
+                      `${ticketBooking.seats_count || 1} plaza(s)`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Equipaje</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">
+                    Mano: {ticketBaggage.cabin || 0} · Facturado:{" "}
+                    {ticketBaggage.checked || 0}
+                    {Number(ticketBaggage.fee_cents) > 0 &&
+                      ` (${formatCents(ticketBaggage.fee_cents)})`}
+                  </dd>
+                </div>
+              </dl>
+
+              {ticketSegments.length > 0 ? (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Tramos y asientos asignados
+                  </p>
+                  {ticketSegments.map((seg, idx) => {
+                    const segSeats = Array.isArray(seg.seats) ? seg.seats : [];
+                    const dep = formatDateTime(seg.trip?.departure_at);
+                    const arr = formatDateTime(seg.trip?.arrival_at);
+
+                    return (
+                      <div
+                        key={seg.id || idx}
+                        className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">
+                            Tramo {seg.order || idx + 1}: {seg.trip?.origin} →{" "}
+                            {seg.trip?.destination}
+                          </span>
+                          <span className="text-xs font-medium text-slate-600 tabular-nums">
+                            {formatCents(seg.amount_cents)}
+                          </span>
+                        </div>
+                        {(dep || arr) && (
+                          <p className="mt-1 text-xs text-slate-500">
+                            {dep ? `Salida: ${dep}` : ""}
+                            {dep && arr ? " · " : ""}
+                            {arr ? `Llegada: ${arr}` : ""}
+                          </p>
+                        )}
+                        {segSeats.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {segSeats.map((seat, seatIdx) => (
+                              <span
+                                key={seat.id || seatIdx}
+                                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-800"
+                              >
+                                Asiento {seat.seat_code} (
+                                {formatPassengerType(seat.passenger_type)})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                ticketSeats.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 p-3.5">
+                    <p className="text-xs text-slate-500">Asientos asignados</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {ticketSeats.map((seat, idx) => (
+                        <span
+                          key={seat.id || idx}
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-800"
+                        >
+                          {seat.seat_code} (
+                          {formatPassengerType(seat.passenger_type)})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
           </Card>
         )}
 
