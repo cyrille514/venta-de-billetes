@@ -318,6 +318,15 @@ export async function verifyPaymentSession(req, res) {
         .json({ error: "No se pudo identificar la reserva" });
     }
 
+    const existingRow = await fetchBookingWithTrip(targetBookingId);
+    if (!existingRow) {
+      return res.status(404).json({ error: "Reserva no encontrada" });
+    }
+
+    if (existingRow.user_id != null && !canAccessBooking(req, existingRow)) {
+      return res.status(403).json({ error: "Acceso denegado a esta reserva" });
+    }
+
     if (validSessionId) {
       await pool.query(
         `UPDATE payments
@@ -337,14 +346,7 @@ export async function verifyPaymentSession(req, res) {
       [targetBookingId],
     );
 
-    const row = await fetchBookingWithTrip(targetBookingId);
-    if (!row) {
-      return res.status(404).json({ error: "Reserva no encontrada" });
-    }
-
-    if (row.user_id != null && !canAccessBooking(req, row)) {
-      return res.status(403).json({ error: "Acceso denegado a esta reserva" });
-    }
+    const row = (await fetchBookingWithTrip(targetBookingId)) || existingRow;
 
     return res.json({
       paid: true,
@@ -385,88 +387,71 @@ export async function refundPayment(req, res) {
     return res.status(400).json({ error: "bookingId inválido" });
   }
 
-  const connection = await pool.getConnection();
+  let connection;
   let inTransaction = false;
 
   try {
-    await connection.beginTransaction();
-    inTransaction = true;
-
-    const [rows] = await connection.query(
-      `SELECT
-         b.id AS booking_id,
-         b.user_id,
-         b.trip_id,
-         b.seats_count,
-         b.status AS booking_status,
-         p.id AS payment_id,
-         p.provider,
-         p.provider_payment_id,
-         p.provider_checkout_session_id,
-         p.status AS payment_status
-       FROM bookings b
-       INNER JOIN payments p ON p.booking_id = b.id
-       WHERE b.id = ?
-       ORDER BY p.id DESC
-       LIMIT 1
-       FOR UPDATE`,
+    const [bookingRows] = await pool.query(
+      `SELECT id, user_id, trip_id, seats_count, status AS booking_status
+       FROM bookings
+       WHERE id = ?
+       LIMIT 1`,
       [numericBookingId],
     );
-
-    const record = rows[0];
-    if (!record) {
-      await connection.rollback();
-      inTransaction = false;
-      return res.status(404).json({ error: "Pago o reserva no encontrados" });
+    const booking = bookingRows[0];
+    if (!booking) {
+      return res.status(404).json({ error: "Reserva no encontrada" });
     }
 
-    if (!canAccessBooking(req, record)) {
-      await connection.rollback();
-      inTransaction = false;
+    if (!canAccessBooking(req, booking)) {
       return res
         .status(403)
         .json({ error: "Acceso denegado para reembolsar esta reserva" });
     }
 
+    const [paymentRows] = await pool.query(
+      `SELECT id, provider, provider_payment_id, provider_checkout_session_id, status AS payment_status
+       FROM payments
+       WHERE booking_id = ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [numericBookingId],
+    );
+    const payment = paymentRows[0];
+    if (!payment) {
+      return res
+        .status(404)
+        .json({ error: "No hay pago registrado para esta reserva" });
+    }
+
     if (
-      record.payment_status === "refunded" ||
-      record.booking_status === "refunded"
+      payment.payment_status === "refunded" ||
+      booking.booking_status === "refunded"
     ) {
-      await connection.rollback();
-      inTransaction = false;
       return res.status(400).json({ error: "Este billete ya fue reembolsado" });
     }
 
-    if (record.payment_status !== "succeeded") {
-      await connection.rollback();
-      inTransaction = false;
+    if (payment.payment_status !== "succeeded") {
       return res
         .status(400)
         .json({ error: "Solo se pueden reembolsar pagos completados" });
     }
 
     let alreadyRefundedOnStripe = false;
-    let paymentIntentId = record.provider_payment_id;
+    let paymentIntentId = payment.provider_payment_id;
 
-    if (stripe && record.provider === "stripe") {
+    if (stripe && payment.provider === "stripe") {
       if (
         !paymentIntentId?.startsWith("pi_") &&
-        record.provider_checkout_session_id
+        payment.provider_checkout_session_id
       ) {
         const session = await stripe.checkout.sessions.retrieve(
-          record.provider_checkout_session_id,
+          payment.provider_checkout_session_id,
         );
         paymentIntentId =
           typeof session.payment_intent === "string"
             ? session.payment_intent
             : session.payment_intent?.id || null;
-
-        if (paymentIntentId?.startsWith("pi_")) {
-          await connection.query(
-            `UPDATE payments SET provider_payment_id = ? WHERE id = ?`,
-            [paymentIntentId, record.payment_id],
-          );
-        }
       }
 
       if (paymentIntentId?.startsWith("pi_")) {
@@ -487,9 +472,64 @@ export async function refundPayment(req, res) {
       }
     }
 
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    inTransaction = true;
+
+    const [lockedRows] = await connection.query(
+      `SELECT
+         b.id AS booking_id,
+         b.user_id,
+         b.trip_id,
+         b.seats_count,
+         b.status AS booking_status,
+         p.id AS payment_id,
+         p.provider_payment_id,
+         p.status AS payment_status
+       FROM bookings b
+       INNER JOIN payments p ON p.booking_id = b.id
+       WHERE b.id = ?
+       ORDER BY p.id DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [numericBookingId],
+    );
+
+    const record = lockedRows[0];
+    if (!record) {
+      await connection.rollback();
+      inTransaction = false;
+      return res.status(404).json({ error: "Pago o reserva no encontrados" });
+    }
+
+    if (
+      record.payment_status === "refunded" ||
+      record.booking_status === "refunded"
+    ) {
+      await connection.rollback();
+      inTransaction = false;
+      return res.status(400).json({ error: "Este billete ya fue reembolsado" });
+    }
+
+    if (record.payment_status !== "succeeded") {
+      await connection.rollback();
+      inTransaction = false;
+      return res
+        .status(400)
+        .json({ error: "Solo se pueden reembolsar pagos completados" });
+    }
+
+    const resolvedPaymentId =
+      paymentIntentId?.startsWith("pi_") &&
+      record.provider_payment_id !== paymentIntentId
+        ? paymentIntentId
+        : record.provider_payment_id;
+
     await connection.query(
-      `UPDATE payments SET status = 'refunded' WHERE id = ?`,
-      [record.payment_id],
+      `UPDATE payments
+       SET status = 'refunded', provider_payment_id = ?
+       WHERE id = ?`,
+      [resolvedPaymentId, record.payment_id],
     );
 
     await connection.query(
@@ -526,7 +566,7 @@ export async function refundPayment(req, res) {
       bookingId: numericBookingId,
     });
   } catch (err) {
-    if (inTransaction) {
+    if (connection && inTransaction) {
       try {
         await connection.rollback();
       } catch {
@@ -539,6 +579,8 @@ export async function refundPayment(req, res) {
       code: err?.code || "REFUND_ERROR",
     });
   } finally {
-    connection.release();
+    if (connection) {
+      connection.release();
+    }
   }
 }
