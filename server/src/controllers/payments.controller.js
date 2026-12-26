@@ -56,6 +56,12 @@ async function fetchBookingWithTrip(bookingId) {
        b.passenger_name,
        b.passenger_email,
        b.seats_count,
+       b.adults_count,
+       b.minors_count,
+       b.infants_count,
+       b.cabin_bags_count,
+       b.checked_bags_count,
+       b.baggage_fee_cents,
        b.total_amount_cents,
        b.currency,
        b.status AS booking_status,
@@ -75,6 +81,123 @@ async function fetchBookingWithTrip(bookingId) {
   return rows[0] || null;
 }
 
+async function fetchBookingSegmentsAndSeats(bookingId) {
+  const [segmentRows] = await pool.query(
+    `SELECT
+       bs.id,
+       bs.booking_id,
+       bs.trip_id,
+       bs.segment_order,
+       bs.seats_count,
+       bs.amount_cents,
+       bs.status,
+       t.operator_name,
+       t.transport_type,
+       t.origin,
+       t.destination,
+       t.departure_at,
+       t.arrival_at
+     FROM booking_segments bs
+     LEFT JOIN trips t ON t.id = bs.trip_id
+     WHERE bs.booking_id = ?
+     ORDER BY bs.segment_order ASC, bs.id ASC`,
+    [bookingId],
+  );
+
+  const [seatRows] = await pool.query(
+    `SELECT
+       id,
+       booking_id,
+       booking_segment_id,
+       trip_id,
+       passenger_type,
+       seat_code,
+       status
+     FROM booking_seats
+     WHERE booking_id = ?
+     ORDER BY booking_segment_id ASC, id ASC`,
+    [bookingId],
+  );
+
+  const seatsBySegment = new Map();
+  for (const seat of seatRows) {
+    const key = Number(seat.booking_segment_id);
+    if (!seatsBySegment.has(key)) {
+      seatsBySegment.set(key, []);
+    }
+    seatsBySegment.get(key).push({
+      id: seat.id,
+      passenger_type: seat.passenger_type,
+      seat_code: seat.seat_code,
+      status: seat.status,
+    });
+  }
+
+  const segments = segmentRows.map((seg) => ({
+    id: seg.id,
+    order: seg.segment_order,
+    seats_count: seg.seats_count,
+    amount_cents: seg.amount_cents,
+    status: seg.status,
+    seats: seatsBySegment.get(Number(seg.id)) || [],
+    trip: {
+      id: seg.trip_id,
+      operator_name: seg.operator_name,
+      transport_type: seg.transport_type,
+      origin: seg.origin,
+      destination: seg.destination,
+      departure_at: seg.departure_at,
+      arrival_at: seg.arrival_at,
+    },
+  }));
+
+  return { segments, seats: seatRows };
+}
+
+function buildTicketPayload(row, paymentMethod, details = {}) {
+  const { segments = [], seats = [] } = details;
+  const routeSummary =
+    segments.length > 1
+      ? `${segments[0].trip.origin} → ${segments[segments.length - 1].trip.destination} (${segments.length} tramos)`
+      : `${row.origin} → ${row.destination}`;
+
+  return {
+    booking: {
+      id: row.booking_id,
+      locator_code: row.locator_code,
+      seats_count: row.seats_count,
+      passengers: {
+        adults: Number(row.adults_count ?? row.seats_count ?? 1),
+        minors: Number(row.minors_count ?? 0),
+        infants: Number(row.infants_count ?? 0),
+      },
+      baggage: {
+        cabin: Number(row.cabin_bags_count ?? 0),
+        checked: Number(row.checked_bags_count ?? 0),
+        fee_cents: Number(row.baggage_fee_cents ?? 0),
+      },
+      total_amount_cents: row.total_amount_cents,
+      currency: row.currency || "EUR",
+      status: row.booking_status,
+      payment_method: paymentMethod || "card",
+      route_summary: routeSummary,
+    },
+    trip: {
+      id: row.trip_id,
+      operator_name: row.operator_name,
+      transport_type: row.transport_type,
+      origin: row.origin,
+      destination: row.destination,
+      departure_at: row.departure_at,
+      arrival_at: row.arrival_at,
+    },
+    segments,
+    seats,
+    passengerName: row.passenger_name,
+    passengerEmail: row.passenger_email,
+  };
+}
+
 function canAccessBooking(req, row) {
   if (!req.user) {
     return false;
@@ -88,6 +211,23 @@ function canAccessBooking(req, row) {
     req.user.id != null &&
     Number(row.user_id) === Number(req.user.id)
   );
+}
+
+async function incrementTripSeats(connection, tripId, seatsToRestore) {
+  const safeSeats = Math.max(1, parsePositiveInt(seatsToRestore) || 1);
+  for (const colName of ["available_seats", "seats_available"]) {
+    try {
+      await connection.query(
+        `UPDATE trips SET \`${colName}\` = \`${colName}\` + ? WHERE id = ?`,
+        [safeSeats, tripId],
+      );
+      return;
+    } catch (seatErr) {
+      if (seatErr?.code !== "ER_BAD_FIELD_ERROR") {
+        throw seatErr;
+      }
+    }
+  }
 }
 
 export async function createCheckoutSession(req, res) {
@@ -132,6 +272,9 @@ export async function createCheckoutSession(req, res) {
 
     const currency = (row.currency || "EUR").toUpperCase();
     const clientUrl = resolveClientUrl(req);
+    const { segments, seats } = await fetchBookingSegmentsAndSeats(
+      row.booking_id,
+    );
 
     if (!stripe) {
       const allowSimulation =
@@ -171,33 +314,32 @@ export async function createCheckoutSession(req, res) {
         [row.booking_id],
       );
 
+      await pool.query(
+        `UPDATE booking_segments SET status = 'confirmed' WHERE booking_id = ?`,
+        [row.booking_id],
+      );
+
+      await pool.query(
+        `UPDATE booking_seats SET status = 'confirmed' WHERE booking_id = ? AND status <> 'released'`,
+        [row.booking_id],
+      );
+
+      const confirmedRow = { ...row, booking_status: "confirmed" };
+
       return res.json({
         simulated: true,
         paid: true,
-        ticket: {
-          booking: {
-            id: row.booking_id,
-            locator_code: row.locator_code,
-            seats_count: row.seats_count,
-            total_amount_cents: amountCents,
-            currency,
-            status: "confirmed",
-            payment_method: safePaymentMethod,
-          },
-          trip: {
-            id: row.trip_id,
-            operator_name: row.operator_name,
-            transport_type: row.transport_type,
-            origin: row.origin,
-            destination: row.destination,
-            departure_at: row.departure_at,
-            arrival_at: row.arrival_at,
-          },
-          passengerName: row.passenger_name,
-          passengerEmail: row.passenger_email,
-        },
+        ticket: buildTicketPayload(confirmedRow, safePaymentMethod, {
+          segments,
+          seats,
+        }),
       });
     }
+
+    const routeLabel =
+      segments.length > 1
+        ? `${segments[0].trip.origin} → ${segments[segments.length - 1].trip.destination} (${segments.length} tramos)`
+        : `${row.origin} → ${row.destination} (${row.operator_name})`;
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
@@ -208,7 +350,7 @@ export async function createCheckoutSession(req, res) {
             currency: currency.toLowerCase(),
             unit_amount: amountCents,
             product_data: {
-              name: `Billete ${row.origin} → ${row.destination} (${row.operator_name})`,
+              name: `Billete ${routeLabel}`,
               description: `Localizador ${row.locator_code} · Pasajero: ${row.passenger_name}`,
             },
           },
@@ -346,32 +488,30 @@ export async function verifyPaymentSession(req, res) {
       [targetBookingId],
     );
 
+    await pool.query(
+      `UPDATE booking_segments
+       SET status = 'confirmed'
+       WHERE booking_id = ? AND status <> 'refunded'`,
+      [targetBookingId],
+    );
+
+    await pool.query(
+      `UPDATE booking_seats
+       SET status = 'confirmed'
+       WHERE booking_id = ? AND status <> 'released'`,
+      [targetBookingId],
+    );
+
     const row = (await fetchBookingWithTrip(targetBookingId)) || existingRow;
+    const { segments, seats } =
+      await fetchBookingSegmentsAndSeats(targetBookingId);
 
     return res.json({
       paid: true,
-      ticket: {
-        booking: {
-          id: row.booking_id,
-          locator_code: row.locator_code,
-          seats_count: row.seats_count,
-          total_amount_cents: row.total_amount_cents,
-          currency: row.currency || "EUR",
-          status: row.booking_status,
-          payment_method: resolvedMethod || "card",
-        },
-        trip: {
-          id: row.trip_id,
-          operator_name: row.operator_name,
-          transport_type: row.transport_type,
-          origin: row.origin,
-          destination: row.destination,
-          departure_at: row.departure_at,
-          arrival_at: row.arrival_at,
-        },
-        passengerName: row.passenger_name,
-        passengerEmail: row.passenger_email,
-      },
+      ticket: buildTicketPayload(row, resolvedMethod || "card", {
+        segments,
+        seats,
+      }),
     });
   } catch (err) {
     console.error("Error en verifyPaymentSession:", err);
@@ -537,23 +677,36 @@ export async function refundPayment(req, res) {
       [record.booking_id],
     );
 
-    if (!alreadyRefundedOnStripe && record.trip_id) {
-      const seatsToRestore = Math.max(
-        1,
-        parsePositiveInt(record.seats_count) || 1,
+    await connection.query(
+      `UPDATE booking_seats SET status = 'released' WHERE booking_id = ?`,
+      [record.booking_id],
+    );
+
+    await connection.query(
+      `UPDATE booking_segments SET status = 'refunded' WHERE booking_id = ?`,
+      [record.booking_id],
+    );
+
+    if (!alreadyRefundedOnStripe) {
+      const [segmentRows] = await connection.query(
+        `SELECT trip_id, seats_count
+         FROM booking_segments
+         WHERE booking_id = ?`,
+        [record.booking_id],
       );
-      for (const colName of ["available_seats", "seats_available"]) {
-        try {
-          await connection.query(
-            `UPDATE trips SET \`${colName}\` = \`${colName}\` + ? WHERE id = ?`,
-            [seatsToRestore, record.trip_id],
-          );
-          break;
-        } catch (seatErr) {
-          if (seatErr?.code !== "ER_BAD_FIELD_ERROR") {
-            throw seatErr;
+
+      if (segmentRows.length > 0) {
+        for (const seg of segmentRows) {
+          if (seg.trip_id) {
+            await incrementTripSeats(connection, seg.trip_id, seg.seats_count);
           }
         }
+      } else if (record.trip_id) {
+        await incrementTripSeats(
+          connection,
+          record.trip_id,
+          record.seats_count,
+        );
       }
     }
 

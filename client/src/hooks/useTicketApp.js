@@ -16,6 +16,10 @@ export const PAYMENT_METHODS = [
   { id: "wallet", label: "Apple Pay / Google Pay", badge: "Express" },
 ];
 
+export const CHECKED_BAG_FEE_CENTS = 1500;
+export const MINOR_DISCOUNT_RATIO = 0.75;
+export const INFANT_SEAT_RATIO = 0.5;
+
 function applyClientTripFilters(list, filters = {}) {
   if (!Array.isArray(list)) return [];
 
@@ -46,11 +50,54 @@ function applyClientTripFilters(list, filters = {}) {
   });
 }
 
+export function estimateBookingTotalCents({
+  selectedTrips = [],
+  passengers = { adults: 1, minors: 0, infants: 0 },
+  infantNeedsSeat = false,
+  baggage = { cabin: 0, checked: 0 },
+}) {
+  const adults = Math.max(0, Number(passengers.adults) || 0);
+  const minors = Math.max(0, Number(passengers.minors) || 0);
+  const infants = Math.max(0, Number(passengers.infants) || 0);
+  const checkedBags = Math.max(0, Number(baggage.checked) || 0);
+
+  const segmentsTotal = selectedTrips.reduce((sum, trip) => {
+    const base = Number(trip?.price_cents) || 0;
+    const adultCost = adults * base;
+    const minorCost = Math.round(minors * base * MINOR_DISCOUNT_RATIO);
+    const infantCost = infantNeedsSeat
+      ? Math.round(infants * base * INFANT_SEAT_RATIO)
+      : 0;
+    return sum + adultCost + minorCost + infantCost;
+  }, 0);
+
+  const baggageFeeCents = checkedBags * CHECKED_BAG_FEE_CENTS;
+
+  return {
+    segmentsTotal,
+    baggageFeeCents,
+    totalCents: segmentsTotal + baggageFeeCents,
+  };
+}
+
 export function useTicketApp() {
   const [trips, setTrips] = useState([]);
   const [selectedTrip, setSelectedTrip] = useState(null);
+  const [extraSegmentTripIds, setExtraSegmentTripIds] = useState([]);
+
   const [passengerName, setPassengerName] = useState("");
   const [passengerEmail, setPassengerEmail] = useState("");
+  const [passengers, setPassengers] = useState({
+    adults: 1,
+    minors: 0,
+    infants: 0,
+  });
+  const [infantNeedsSeat, setInfantNeedsSeat] = useState(false);
+  const [baggage, setBaggage] = useState({
+    cabin: 0,
+    checked: 0,
+  });
+
   const [paymentMethod, setPaymentMethod] = useState("card");
   const [pendingBooking, setPendingBooking] = useState(null);
   const [creatingBooking, setCreatingBooking] = useState(false);
@@ -161,7 +208,7 @@ export function useTicketApp() {
           const query = sessionId
             ? `session_id=${encodeURIComponent(sessionId)}`
             : `bookingId=${encodeURIComponent(bookingId)}`;
-          const verified = await verifyPaymentSession(query);
+          const verified = await verifyPaymentSession(query, token || null);
           if (verified.ticket) {
             setTicket(verified.ticket);
             await loadTrips();
@@ -184,9 +231,13 @@ export function useTicketApp() {
 
   const handleGoHome = async () => {
     setSelectedTrip(null);
+    setExtraSegmentTripIds([]);
     setPendingBooking(null);
     setPassengerName("");
     setPassengerEmail("");
+    setPassengers({ adults: 1, minors: 0, infants: 0 });
+    setInfantNeedsSeat(false);
+    setBaggage({ cabin: 0, checked: 0 });
     setPaymentMethod("card");
     setTicket(null);
     setError("");
@@ -218,31 +269,93 @@ export function useTicketApp() {
   const handleSelectTrip = (trip) => {
     setTicket(null);
     setPendingBooking(null);
+    setExtraSegmentTripIds([]);
     setError("");
     setSelectedTrip(trip);
+  };
+
+  const handleAddExtraSegment = () => {
+    setExtraSegmentTripIds((prev) => [...prev, ""]);
+  };
+
+  const handleChangeExtraSegment = (index, tripId) => {
+    setExtraSegmentTripIds((prev) =>
+      prev.map((item, idx) => (idx === index ? tripId : item)),
+    );
+  };
+
+  const handleRemoveExtraSegment = (index) => {
+    setExtraSegmentTripIds((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleBooking = async (e) => {
     e.preventDefault();
     if (!selectedTrip || creatingBooking) return;
+
+    const totalPassengers =
+      (Number(passengers.adults) || 0) +
+      (Number(passengers.minors) || 0) +
+      (Number(passengers.infants) || 0);
+
+    if (totalPassengers < 1) {
+      setError("Selecciona al menos un pasajero.");
+      return;
+    }
+
+    if (
+      (passengers.minors > 0 || passengers.infants > 0) &&
+      (passengers.adults || 0) < 1
+    ) {
+      setError(
+        "Los menores o bebés deben viajar acompañados de al menos un adulto.",
+      );
+      return;
+    }
+
+    const segmentIds = [
+      Number(selectedTrip.id),
+      ...extraSegmentTripIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ];
+
+    const segmentsPayload = segmentIds.map((tripId, index) => ({
+      tripId,
+      segmentOrder: index + 1,
+    }));
+
+    const seatsNeeded =
+      (Number(passengers.adults) || 0) +
+      (Number(passengers.minors) || 0) +
+      (infantNeedsSeat ? Number(passengers.infants) || 0 : 0);
+
     setCreatingBooking(true);
 
     try {
       setError("");
-      const result = await bookTrip({
-        tripId: selectedTrip.id,
-        passengerName: passengerName.trim(),
-        passengerEmail: passengerEmail.trim(),
-        seatsCount: 1,
-      });
+      const result = await bookTrip(
+        {
+          tripId: selectedTrip.id,
+          segments: segmentsPayload,
+          passengerName: passengerName.trim(),
+          passengerEmail: passengerEmail.trim(),
+          seatsCount: Math.max(1, seatsNeeded),
+          passengers,
+          infantNeedsSeat,
+          baggage,
+        },
+        token || null,
+      );
 
       const createdBooking = result.booking || result;
       const tripData = result.trip || selectedTrip;
+      const segmentsData = result.segments || [];
 
       if (createdBooking.status === "confirmed") {
         setTicket({
           booking: createdBooking,
           trip: tripData,
+          segments: segmentsData,
           passengerName,
           passengerEmail,
         });
@@ -251,6 +364,7 @@ export function useTicketApp() {
         setPendingBooking({
           booking: createdBooking,
           trip: tripData,
+          segments: segmentsData,
           passengerName,
           passengerEmail,
           paymentMethod,
@@ -258,6 +372,7 @@ export function useTicketApp() {
       }
 
       setSelectedTrip(null);
+      setExtraSegmentTripIds([]);
       await loadTrips();
       if (token) {
         await refreshOperatorData(token);
@@ -276,6 +391,7 @@ export function useTicketApp() {
       setTicket({
         booking: pendingBooking.booking,
         trip: pendingBooking.trip,
+        segments: pendingBooking.segments || [],
         passengerName: pendingBooking.passengerName,
         passengerEmail: pendingBooking.passengerEmail,
       });
@@ -287,10 +403,13 @@ export function useTicketApp() {
     setError("");
 
     try {
-      const data = await createCheckoutSession({
-        bookingId: pendingBooking.booking?.id,
-        paymentMethod,
-      });
+      const data = await createCheckoutSession(
+        {
+          bookingId: pendingBooking.booking?.id,
+          paymentMethod,
+        },
+        token || null,
+      );
 
       if (data.url) {
         window.location.href = data.url;
@@ -307,6 +426,7 @@ export function useTicketApp() {
             payment_method: paymentMethod,
           },
           trip: pendingBooking.trip,
+          segments: pendingBooking.segments || [],
           passengerName: pendingBooking.passengerName,
           passengerEmail: pendingBooking.passengerEmail,
         });
@@ -325,6 +445,7 @@ export function useTicketApp() {
             payment_method: paymentMethod,
           },
           trip: pendingBooking.trip,
+          segments: pendingBooking.segments || [],
           passengerName: pendingBooking.passengerName,
           passengerEmail: pendingBooking.passengerEmail,
         });
@@ -370,10 +491,17 @@ export function useTicketApp() {
   return {
     trips,
     selectedTrip,
+    extraSegmentTripIds,
     passengerName,
     setPassengerName,
     passengerEmail,
     setPassengerEmail,
+    passengers,
+    setPassengers,
+    infantNeedsSeat,
+    setInfantNeedsSeat,
+    baggage,
+    setBaggage,
     paymentMethod,
     setPaymentMethod,
     pendingBooking,
@@ -396,6 +524,9 @@ export function useTicketApp() {
     handleLogin,
     handleLogout,
     handleSelectTrip,
+    handleAddExtraSegment,
+    handleChangeExtraSegment,
+    handleRemoveExtraSegment,
     handleBooking,
     handleOnlinePayment,
     handleRefund,
